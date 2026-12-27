@@ -209,6 +209,7 @@ function complete(task) {
     setUndo({ kind: 'complete', id: task.id });
     render();
     announce('A little lighter. Task completed.');
+    if (view === 'Today' && !activeTasks(tasks, 'Today', null, 'all').length) gatherBrain();
     $('.tasks .check, #new-task')?.focus({ preventScroll: true });
   };
   if (reduce()) {
@@ -348,12 +349,13 @@ function row(task, history = false) {
   more.append(svg('more'));
   more.setAttribute('aria-label', 'Edit ' + task.title);
   more.setAttribute('aria-expanded', expanded.has(task.id));
-  more.onclick = () => {
+  more.onclick = (e) => {
     const opening = !expanded.has(task.id);
     expanded.clear();
     openField.clear();
     if (opening) expanded.add(task.id);
     render();
+    if (opening && byPointer(e)) unfold(document.querySelector(`[data-id="${task.id}"] .task-details`));
     document.querySelector(`[data-id="${task.id}"] .more`)?.focus({ preventScroll: true });
   };
   const controls = document.createElement('div');
@@ -367,7 +369,7 @@ function row(task, history = false) {
   remove.setAttribute('aria-label', 'Delete ' + task.title);
   remove.innerHTML =
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"/></svg>';
-  remove.onclick = () => deleteTask(task);
+  remove.onclick = (e) => deleteTask(task, byPointer(e));
   controls.append(remove);
   if (!history) {
     item.append(dragHandle(task, item));
@@ -429,11 +431,14 @@ function editPanel(task, history, meta) {
     meta.replaceWith(next);
     meta = next;
   };
-  const move = (date, name) => {
+  const move = (date, name, event) => {
+    const ghost = byPointer(event) ? ghostRow(task.id) : null;
     expanded.delete(task.id);
     openField.delete(task.id);
     if (date) collapsedDays.delete(date);
-    finishMove(task.id, { date }, { message: 'Moved to ' + name + '.' });
+    finishMove(task.id, { date }, { message: 'Moved to ' + name + '.', still: !ghost });
+    // Fly only when the task has actually left this view.
+    if (ghost && !document.querySelector(`.tasks [data-id="${task.id}"]`)) flyToTab(ghost, date);
     focusCapture();
   };
   if (!history) {
@@ -442,7 +447,7 @@ function editPanel(task, history, meta) {
     chips.setAttribute('role', 'group');
     chips.setAttribute('aria-label', 'Move ' + task.title + ' to');
     for (const { label, date } of planningChoices()) {
-      const chip = textButton(label, '', () => move(date, label));
+      const chip = textButton(label, '', (e) => move(date, label, e));
       chip.disabled = (task.date || null) === date;
       chip.setAttribute('aria-pressed', chip.disabled);
       if (date) chip.title = formatDate(date);
@@ -469,7 +474,11 @@ function editPanel(task, history, meta) {
   };
   for (const [name, [label]] of Object.entries(fields)) {
     if (history && name === 'day') continue;
-    const link = textButton(label, '', () => show(openField.get(task.id) === name ? null : name, true));
+    const link = textButton(label, '', (e) => {
+      const opening = openField.get(task.id) !== name;
+      show(opening ? name : null, true);
+      if (opening && byPointer(e)) unfold(slot);
+    });
     link.dataset.field = name;
     links.append(link);
   }
@@ -500,7 +509,7 @@ function dateInput(value, label) {
 function dayField(task, move) {
   const input = dateInput(task.date, 'Move to another day');
   // Typing a date reports each segment, so moving waits for the button or Return.
-  const go = textButton('Move', 'field-action', () => move(input.value, formatDate(input.value)));
+  const go = textButton('Move', 'field-action', (e) => move(input.value, formatDate(input.value), e));
   const update = () => (go.disabled = !input.value || !input.validity.valid || input.value === task.date);
   input.oninput = update;
   input.onkeydown = (e) => {
@@ -741,6 +750,145 @@ function laterCard(entries) {
   section.append(header, panel);
   return section;
 }
+// First launch: capture something real, learn the shortcut, choose whether to open at login.
+// Each step is stored, so quitting halfway picks up in the same place.
+let welcomeStep = nativeData?.welcome || 'done';
+function setWelcomeStep(step) {
+  welcomeStep = step;
+  if (nativeData) postNative({ type: 'welcome', step });
+  renderWelcome();
+}
+function finishWelcome(message = 'You’re all set.') {
+  setWelcomeStep('done');
+  render();
+  focusCapture();
+  announce(message);
+}
+function renderWelcome() {
+  const card = $('.welcome');
+  card.hidden = !['shortcut', 'login'].includes(welcomeStep);
+  if (card.hidden) return;
+  const text = document.createElement('p');
+  const actions = document.createElement('div');
+  actions.className = 'welcome-actions';
+  if (welcomeStep === 'shortcut') {
+    const keys = document.createElement('kbd');
+    keys.textContent = $('.shortcut kbd').textContent;
+    text.append('Saved. Now press ', keys, ' to tuck Braino away, and again to bring it back.');
+    actions.append(
+      textButton('Use another shortcut', '', () => postNative({ type: 'settings' })),
+      textButton('Skip', '', () => setWelcomeStep('login')),
+    );
+  } else {
+    text.textContent = 'Open Braino when your Mac starts, so it’s always one shortcut away?';
+    actions.append(
+      textButton('Open at login', 'primary', () => {
+        finishWelcome('');
+        postNative({ type: 'login' });
+      }),
+      textButton('Not now', '', () => finishWelcome()),
+    );
+  }
+  card.replaceChildren(text, actions);
+}
+// The Mac app calls this when the shortcut brings Braino back.
+window.brainoSummoned = () => {
+  if (welcomeStep === 'shortcut') setWelcomeStep('login');
+};
+
+/** Clicks animate; the same button pressed from the keyboard does not. */
+const byPointer = (event) => event?.detail > 0 && !reduce();
+function unfold(node) {
+  if (!node) return;
+  const height = node.getBoundingClientRect().height;
+  node.animate(
+    [
+      { height: '0px', opacity: 0, overflow: 'hidden' },
+      { height: height + 'px', opacity: 1, overflow: 'hidden' },
+    ],
+    { duration: 180, easing: 'cubic-bezier(.22,1,.36,1)' },
+  );
+}
+/** Leave a copy of a row behind while the real list updates underneath it. */
+function ghostRow(id) {
+  const source = document.querySelector(`.tasks [data-id="${id}"]`);
+  if (!source) return null;
+  const rect = source.getBoundingClientRect();
+  const ghost = source.cloneNode(true);
+  ghost.querySelector('.task-details')?.remove();
+  ghost.classList.add('row-ghost');
+  ghost.setAttribute('aria-hidden', 'true');
+  ghost.removeAttribute('data-id');
+  ghost.inert = true;
+  Object.assign(ghost.style, { left: rect.left + 'px', top: rect.top + 'px', width: rect.width + 'px' });
+  return ghost;
+}
+function playGhost(ghost, frames, options) {
+  document.body.append(ghost);
+  const animation = ghost.animate(frames, { fill: 'forwards', ...options });
+  animation.onfinish = animation.oncancel = () => ghost.remove();
+}
+function flyToTab(ghost, date) {
+  const name = date === null ? 'Someday' : date === dayKey() ? 'Today' : 'This week';
+  const tab = document.querySelector(`nav button[data-view="${name}"]`);
+  document.body.append(ghost);
+  const from = ghost.getBoundingClientRect(),
+    to = tab.getBoundingClientRect();
+  const x = to.left + to.width / 2 - (from.left + from.width / 2),
+    y = to.top + to.height / 2 - (from.top + from.height / 2);
+  playGhost(
+    ghost,
+    [
+      { transform: 'none', opacity: 1 },
+      { transform: `translate(${x}px,${y}px) scale(.2)`, opacity: 0 },
+    ],
+    { duration: 280, easing: 'cubic-bezier(.4,0,.2,1)' },
+  );
+  tab.animate([{ scale: 1 }, { scale: 1.08 }, { scale: 1 }], { delay: 200, duration: 220 });
+}
+/** Clearing Today gathers the brain from its pixels. */
+function gatherBrain() {
+  const img = $('.tasks .empty img');
+  if (!img || reduce()) return;
+  const { width, height } = img.getBoundingClientRect();
+  const cells = 8;
+  const stage = document.createElement('div');
+  stage.className = 'gather';
+  stage.setAttribute('aria-hidden', 'true');
+  Object.assign(stage.style, {
+    width: width + 'px',
+    height: height + 'px',
+    opacity: getComputedStyle(img).opacity,
+  });
+  for (let index = 0; index < cells * cells; index++) {
+    const x = ((index % cells) * width) / cells,
+      y = (Math.floor(index / cells) * height) / cells;
+    const piece = document.createElement('i');
+    Object.assign(piece.style, {
+      left: x + 'px',
+      top: y + 'px',
+      width: width / cells + 'px',
+      height: height / cells + 'px',
+      backgroundSize: `${width}px ${height}px`,
+      backgroundPosition: `${-x}px ${-y}px`,
+    });
+    const angle = Math.random() * Math.PI * 2,
+      distance = 30 + Math.random() * 50;
+    piece.animate(
+      [
+        {
+          transform: `translate(${Math.cos(angle) * distance}px,${Math.sin(angle) * distance}px)`,
+          opacity: 0,
+        },
+        { transform: 'none', opacity: 1 },
+      ],
+      { duration: 480, delay: Math.random() * 120, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'backwards' },
+    );
+    stage.append(piece);
+  }
+  img.replaceWith(stage);
+  setTimeout(() => stage.replaceWith(img), 640);
+}
 function render() {
   renderedDay = dayKey();
   if (pointerReorder) endPointerReorder(false);
@@ -750,6 +898,8 @@ function render() {
   $('.days').hidden = true;
   const shown = activeTasks(tasks, view, null, bucket);
   $('.count').textContent = shown.length;
+  $('.count').hidden = !shown.length;
+  if (welcomeStep === 'capture' && tasks.length) setWelcomeStep('shortcut');
   const list = $('.tasks');
   list.replaceChildren();
   list.classList.toggle('weekly', view === 'This week');
@@ -776,6 +926,11 @@ function render() {
     const p = document.createElement('p');
     p.textContent = 'Add one thing below. Take it at your pace.';
     empty.append(img, h, p);
+    if (welcomeStep === 'capture') {
+      h.textContent = 'What’s on your mind?';
+      p.textContent = 'Type one small thing below, then press Return.';
+      empty.append(textButton('Skip intro', 'skip-welcome', () => finishWelcome()));
+    }
     list.append(empty);
   }
   renderHistory();
@@ -1144,7 +1299,7 @@ window.addEventListener('focus', () => {
 });
 requestAnimationFrame(focusCapture);
 
-function deleteTask(task) {
+function deleteTask(task, animate = false) {
   const index = tasks.findIndex((t) => t.id === task.id);
   if (index < 0) return;
   if (pending.has(task.id)) {
@@ -1152,9 +1307,13 @@ function deleteTask(task) {
     pending.delete(task.id);
   }
   setUndo({ kind: 'delete', task: structuredClone(task), index });
+  const ghost = animate ? ghostRow(task.id) : null,
+    before = animate ? captureDragLayout() : null;
   tasks.splice(index, 1);
   save();
   render();
+  if (before) animateDragLayout(before);
+  if (ghost) playGhost(ghost, [{ opacity: 1 }, { opacity: 0, transform: 'scale(.97)' }], { duration: 150 });
   announce('Task deleted.');
 }
 
@@ -1178,8 +1337,11 @@ function anchorToday() {
 
 window.brainoFocusCapture = focusCapture;
 window.brainoSaveFailed = (message) => announce(message, { sticky: true });
-window.brainoSetShortcut = (label) => ($('.shortcut kbd').textContent = label);
-if (nativeData?.shortcut) window.brainoSetShortcut(nativeData.shortcut);
+window.brainoSetShortcut = (label) => {
+  $('.shortcut kbd').textContent = label;
+  renderWelcome();
+};
+window.brainoSetShortcut(nativeData?.shortcut || '⌃ Space');
 $('.shortcut').onclick = () => {
   if (nativeData) postNative({ type: 'settings' });
   else announce('In the Mac app, this opens settings for the shortcut and launch at login.');
@@ -1223,7 +1385,7 @@ function finishMove(id, options, animation = {}) {
   setUndo(previous);
   save();
   render();
-  animateDragLayout(before, animation.from ? id : null);
+  if (!animation.still) animateDragLayout(before, animation.from ? id : null);
   settleDraggedTask(id, animation.from);
   announce(animation.message || 'Task moved.');
   clearDropMarks();

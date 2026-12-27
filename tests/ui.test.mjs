@@ -21,8 +21,16 @@ const task = (title, date, extra = {}) => ({
   completedAt: null,
   ...extra,
 });
-async function open(t, tasks, { now = '2026-12-27T10:00:00', native = {} } = {}) {
-  const page = await browser.newPage({ viewport: { width: 410, height: 700 }, reducedMotion: 'reduce' });
+async function open(
+  t,
+  tasks,
+  { now = '2026-12-27T10:00:00', native = {}, motion = 'reduce', scheme = 'light' } = {},
+) {
+  const page = await browser.newPage({
+    viewport: { width: 410, height: 700 },
+    reducedMotion: motion,
+    colorScheme: scheme,
+  });
   t.after(() => page.close());
   page.problems = [];
   page.on('pageerror', (e) => page.problems.push(e.message));
@@ -225,4 +233,96 @@ test('Command–number switches views', async (t) => {
   const page = await open(t, []);
   await page.keyboard.press('Meta+3');
   assert.equal(await page.innerText('h1'), 'Someday');
+});
+
+test('First launch goes from a real task to the shortcut to login, and remembers each step', async (t) => {
+  const page = await open(t, [], { native: { welcome: 'capture', shortcut: '⌥ Space' } });
+  const steps = () => page.evaluate(() => sent.filter((m) => m.type === 'welcome').map((m) => m.step));
+  assert.equal(await page.innerText('.empty h2'), 'What’s on your mind?');
+  await add(page, 'Buy stamps');
+  assert.equal(await page.innerText('.welcome kbd'), '⌥ Space');
+  await page.evaluate(() => brainoSetShortcut('⌘J'));
+  assert.equal(await page.innerText('.welcome kbd'), '⌘J');
+  await page.evaluate(() => brainoSummoned());
+  await page.click('.welcome .primary');
+  assert.deepEqual(await steps(), ['shortcut', 'login', 'done']);
+  assert.ok((await sentTypes(page)).includes('login'));
+  assert.ok(!(await page.isVisible('.welcome')));
+});
+test('The introduction can be skipped, resumes, and never greets existing users', async (t) => {
+  let page = await open(t, [], { native: { welcome: 'capture' } });
+  await page.click('.skip-welcome');
+  assert.equal(await page.innerText('.empty h2'), 'A little breathing room.');
+  page = await open(t, [task('one', '2026-12-27')], { native: { welcome: 'login' } });
+  assert.match(await page.innerText('.welcome'), /when your Mac starts/);
+  page = await open(t, [], { native: { welcome: 'done' } });
+  assert.equal(await page.locator('.skip-welcome').count(), 0);
+});
+test('Pointer actions animate and clean up; keyboard actions are instant', async (t) => {
+  const today = () => [task('one', '2026-12-27'), task('two', '2026-12-27')];
+  let page = await open(t, today(), { motion: 'no-preference' });
+  const unfolding = () =>
+    page.evaluate(() => document.querySelector('.task-details').getAnimations().length > 0);
+  await page.click('.tasks .more');
+  assert.ok(await unfolding());
+  await page.click('.move-chips button:text-is("Tomorrow")');
+  assert.equal(await page.locator('.row-ghost').count(), 1);
+  await page.clock.runFor(1000);
+  await page.waitForFunction(() => !document.querySelector('.row-ghost'));
+  assert.deepEqual(await titles(page), ['two']);
+  await page.focus('.tasks .more');
+  await page.keyboard.press('Enter');
+  assert.ok(!(await unfolding()));
+  page = await open(t, today());
+  await page.hover('.task');
+  await page.click('.delete-task >> nth=0');
+  assert.equal(await page.locator('.row-ghost').count(), 0);
+});
+test('Clearing Today gathers the brain, then leaves the plain image', async (t) => {
+  const page = await open(t, [task('last', '2026-12-27')], { motion: 'no-preference' });
+  await page.click('.tasks .check');
+  await page.clock.runFor(500);
+  assert.equal(await page.locator('.gather i').count(), 64);
+  await page.clock.runFor(1000);
+  assert.equal(await page.locator('.gather').count(), 0);
+  assert.equal(await page.locator('.empty img').count(), 1);
+});
+test('Text stays readable in light and dark', async (t) => {
+  for (const scheme of ['light', 'dark']) {
+    const page = await open(t, [task('late', '2026-12-27', { dueDate: '2026-12-20', bucket: 'Home' })], {
+      scheme,
+      native: { welcome: 'login' },
+    });
+    await page.click('.tasks .more');
+    const failures = await page.evaluate(() => {
+      const parse = (c) => c.match(/[\d.]+/g).map(Number);
+      const luminance = ([r, g, b]) =>
+        [r, g, b]
+          .map((v) => ((v /= 255) <= 0.04 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+          .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+      const background = (node) => {
+        const layers = [];
+        for (let n = node; n; n = n.parentElement) {
+          const [r, g, b, a = 1] = parse(getComputedStyle(n).backgroundColor);
+          layers.push([r, g, b, a]);
+          if (a === 1) break;
+        }
+        return layers
+          .reverse()
+          .reduce((under, [r, g, b, a]) => under.map((u, i) => u * (1 - a) + [r, g, b][i] * a), [0, 0, 0]);
+      };
+      const selector =
+        'h1, .title, .meta, .overdue, .move-chips button, .detail-links button, .welcome p, .welcome button, footer span, .shortcut kbd, .count';
+      return [...document.querySelectorAll(selector)]
+        .filter((n) => n.offsetParent && n.textContent + (n.value || ''))
+        .map((n) => {
+          const [a, b] = [luminance(parse(getComputedStyle(n).color)), luminance(background(n))].sort(
+            (x, y) => y - x,
+          );
+          return [n.className || n.tagName, (a + 0.05) / (b + 0.05)];
+        })
+        .filter(([, ratio]) => ratio < 4.5);
+    });
+    assert.deepEqual(failures, [], scheme);
+  }
 });

@@ -212,6 +212,17 @@ struct Shortcut: Equatable {
 
 // Braino design tokens: the shared HTML/CSS interface is bundled below this native shell.
 
+enum LoginItem {
+    static var enabled: Bool { SMAppService.mainApp.status == .enabled }
+    /// Returns what the person needs to know, or nil when it simply worked.
+    static func set(_ on: Bool) -> String? {
+        do {
+            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+            return SMAppService.mainApp.status == .requiresApproval ? "Allow Braino in System Settings → General → Login Items." : nil
+        } catch { return "Couldn’t change this. Move Braino to Applications, then try again in Settings. (\(error.localizedDescription))" }
+    }
+}
+
 /// A small native window for the two things that belong to the Mac rather than to tasks.
 final class SettingsController: NSWindowController, NSWindowDelegate {
     private let shortcutButton = NSButton(title: "", target: nil, action: nil)
@@ -251,7 +262,7 @@ final class SettingsController: NSWindowController, NSWindowDelegate {
         shortcutButton.title = current().label
         shortcutButton.setAccessibilityLabel("Change shortcut, currently \(current().label)")
         resetButton.isEnabled = current() != .standard
-        loginBox.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        loginBox.state = LoginItem.enabled ? .on : .off
     }
     @objc private func record() {
         if monitor != nil { stopRecording(); return }
@@ -280,10 +291,7 @@ final class SettingsController: NSWindowController, NSWindowDelegate {
     }
     @objc private func reset() { stopRecording(); use(.standard) }
     @objc private func toggleLogin() {
-        do {
-            if loginBox.state == .on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-            message.stringValue = SMAppService.mainApp.status == .requiresApproval ? "Allow Braino in System Settings → General → Login Items." : ""
-        } catch { message.stringValue = "Couldn’t change this. Move Braino to Applications, then try again. (\(error.localizedDescription))" }
+        message.stringValue = LoginItem.set(loginBox.state == .on) ?? ""
         refresh()
     }
     func windowWillClose(_ notification: Notification) { stopRecording() }
@@ -315,6 +323,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         do {
             var state = DesktopBridge.state(store, floating: UserDefaults.standard.bool(forKey: "floating"))
             state["shortcut"] = shortcut.label
+            // Only someone with no saved tasks is new; people updating never see the introduction.
+            state["welcome"] = UserDefaults.standard.string(forKey: "welcomeStep")
+                ?? (FileManager.default.fileExists(atPath: store.url.path) ? "done" : "capture")
             let json = try JSONSerialization.data(withJSONObject: state, options: [.sortedKeys])
             let script = "window.brainoNativeData = \(String(decoding: json, as: UTF8.self));"
             config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -328,7 +339,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         window.isReleasedWhenClosed = false; window.delegate = self
         window.contentView = web
         window.minSize = NSSize(width: 410, height: 300)
-        window.backgroundColor = NSColor(calibratedRed: 249.0/255, green: 248.0/255, blue: 242.0/255, alpha: 1)
+        // Matches --paper in styles.css, so the title bar blends in either appearance.
+        window.backgroundColor = NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+                ? NSColor(srgbRed: 28.0/255, green: 29.0/255, blue: 26.0/255, alpha: 1)
+                : NSColor(srgbRed: 249.0/255, green: 248.0/255, blue: 242.0/255, alpha: 1)
+        }
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         window.level = UserDefaults.standard.bool(forKey: "floating") ? .floating : .normal
         window.center()
@@ -411,7 +427,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
     /// Closing tucks Braino away like the shortcut does, returning focus to the previous app.
     func windowShouldClose(_ sender: NSWindow) -> Bool { hideWindow(); return false }
     @objc func toggleVisibility() {
-        if window.isVisible && window.isKeyWindow && NSApp.isActive { hideWindow() } else { show() }
+        if window.isVisible && window.isKeyWindow && NSApp.isActive { hideWindow(); return }
+        show()
+        if ready { web.evaluateJavaScript("window.brainoSummoned?.()", completionHandler: nil) }
     }
     func focusCapture() {
         guard ready else { return }
@@ -443,6 +461,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
                 if let message = waitingReport { waitingReport = nil; report(message) }
             case "hide": hideWindow()
             case "settings": showSettings()
+            case "welcome":
+                if let step = body["step"] as? String, ["shortcut", "login", "done"].contains(step) {
+                    UserDefaults.standard.set(step, forKey: "welcomeStep")
+                }
+            case "login": report(LoginItem.set(true) ?? "Braino will open when your Mac starts.")
             case "layout":
                 if let value = body["height"] as? NSNumber { fitWindow(value.doubleValue) }
             default: break

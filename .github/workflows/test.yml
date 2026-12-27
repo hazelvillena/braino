@@ -29,6 +29,9 @@ jobs:
           sleep 8
           kill -0 $pid
           screencapture -x launch.png || true
+          osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true' || true
+          sleep 2
+          screencapture -x dark.png || true
           osascript -e 'tell application "System Events" to keystroke "," using command down' || true
           sleep 2
           screencapture -x settings.png || true
@@ -41,3 +44,4 @@ jobs:
             dist/Braino.dmg
             launch.png
             settings.png
+            dark.png

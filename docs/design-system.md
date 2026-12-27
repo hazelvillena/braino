@@ -12,20 +12,33 @@ Braino aims to reduce the effort of capturing a small task. People already have 
 
 | Token | Value | Use |
 | --- | --- | --- |
-| Lemon | `#F5D928` | Selected planning pill, completion and other focused feedback |
-| Carbon | `#191A17` | Text, icons and scratch line |
-| Canvas | `#F9F8F2` | Lightly warm window background |
-| Surface | `#FFFFFF` | Tasks, weekly day cards and secondary controls |
-| Muted | `#62645A` | Supporting text and placeholders |
-| Overdue | `#8A3A22` | Overdue label and destructive text |
-| Divider | `#E9E9DF` | Quiet separation |
+| Lemon | `--yellow` `#F5D928` | Selected pill, completion and other focused feedback, the same in both appearances |
+| Carbon | `--ink` `#191A17` / `#F1F0E8` | Text, icons and scratch line |
+| Canvas | `--paper` `#F9F8F2` / `#1C1D1A` | Window background. Keep `Sources/Braino.swift` in step |
+| Surface | `--surface` `#FFFFFF` / `#282A25` | Tasks and weekly day cards |
+| Muted | `--muted` `#62645A` / `#ADAFA2` | Supporting text and placeholders |
+| Tint | `--tint` | Pale lemon behind counts, Today and first-launch cards |
+| Danger | `--danger` | Overdue label and destructive text |
+| Divider | `--line` | Quiet separation |
 | Type | System sans: `-apple-system`, `BlinkMacSystemFont`, `Segoe UI`, sans-serif | Shared browser and desktop stack |
 | Task radius | 14 px | Rounded task surfaces |
 | Spacing | 4, 8, 12, 16, 24 px | Repeated rhythm |
 
+Values are light / dark. Every colour in `styles.css` is a token, so new components must use tokens rather than hex values. Text on lemon always uses `--on-yellow`. The tests check contrast in both appearances.
+
 The wordmark is the strongest text. Section headings are compact, approximately 19 px; planning-pill labels are approximately 11 px. No text is smaller than 11 px. Keep the top area short so tasks are visible when the shortcut opens the window. Avoid serif headings and decorative subtitles inside the app.
 
 The supplied transparent pixel brain is the identity. Preserve its silhouette and open spaces; do not replace it with a solid fill. `Assets/BrainoMark.png` is the original source. The Dock and installer icon use a larger brain over a shaded lemon tile; header and menu-bar marks remain transparent. `scripts/BrandAssets.swift` generates these assets.
+
+## First launch
+
+There is no tour. Someone with no saved tasks sees three steps inside the normal window, each skippable and remembered if they quit:
+
+1. **Capture:** the empty state asks “What’s on your mind?”
+2. **Shortcut:** a card asks them to press it. Bringing Braino back completes the step, so they learn by doing. “Use another shortcut” opens Settings.
+3. **Login:** offer to open Braino when the Mac starts.
+
+People updating from an earlier version never see it.
 
 ## Capture and focus
 
@@ -78,6 +91,11 @@ Motion should clarify what changed without delaying capture or creating another 
 - **Notes and day cards:** animate expansion downward and reverse on collapse; collapsed content remains inaccessible to keyboard and screen readers.
 - **Completion:** immediate yellow check and settling feedback, a left-to-right scratch, then row fade and handoff to history at approximately 480 ms. Retain Undo.
 - **Ordering:** show the destination before release, slide neighbors into place, then settle and briefly highlight the dropped task.
+- **Three-dot panel:** unfolds in 180 ms.
+- **Delete:** the row fades in 150 ms while its neighbors close the gap.
+- **Move:** a task leaving the view flies to its new tab, which pulses once.
+- **Clearing Today:** the brain gathers from its pixels.
+- **Keyboard:** Return, the global shortcut and keyboard-pressed buttons are instant. Only clicks unfold, fade or fly.
 - **Reduced motion:** respect OS preferences; the browser also offers a Reduce motion control. Keep static state feedback understandable without movement.
 
 Portfolio animation can use a more expressive keypress, spring and tuck-away to explain the interaction. Label it as a motion illustration; do not imply that a staged animation is a native-app recording. Gallery covers remain graphics without wordmarks, taglines or interface chrome.

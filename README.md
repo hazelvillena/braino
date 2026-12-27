@@ -23,6 +23,7 @@ You already have places to keep tasks. Braino focuses on making capture easy to 
 - **Tidy categories:** Choose **Edit categories…** in the category menu to rename or delete one. Its tasks are always kept.
 - **There when you start your Mac:** Turn on **Open Braino at login** in Settings (Cmd+,).
 - **A little room for mistakes:** The on-screen Undo button restores your latest completion, deletion, move or category change. Hover over a task to reveal Delete.
+- **Light or dark:** Braino follows your Mac’s appearance.
 - **Stay within reach:** Use the pin to keep Braino above other windows. Closing its window leaves the app running in the menu bar; use Quit Braino to exit.
 
 A due date is separate from a task’s planned day. Adding one does not change the plan, but the task also appears in Today once it is due, marked Overdue if the date has passed. In Today, capture adds to today. In the weekly view, add directly under a day to plan it there. Someday capture stays undated.
@@ -35,7 +36,7 @@ Requires an **Apple Silicon Mac with macOS 14 or newer**. The current app versio
 
 1. Download `Braino.dmg` from the [Releases page](https://github.com/hazelvillena/braino/releases). If nothing is listed yet, [build it from source](#build-from-source).
 2. Quit any older copy of Braino, open the installer and drag Braino into Applications.
-3. Open Braino. **The first time, macOS will block it**, because Braino is not notarized by Apple yet.
+3. Open Braino. It asks for one task, then shows you the shortcut. **The first time, macOS will block it**, because Braino is not notarized by Apple yet.
 4. Go to **System Settings → Privacy & Security**, scroll down and choose **Open Anyway** next to Braino.
 
 If you would rather not bypass that check, build Braino yourself from the source below. Replacing the app keeps your saved tasks.
