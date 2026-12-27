@@ -30,6 +30,19 @@ The wordmark is the strongest text. Section headings are compact, approximately 
 
 The supplied transparent pixel brain is the identity. Preserve its silhouette and open spaces; do not replace it with a solid fill. `Assets/BrainoMark.png` is the original source. The Dock and installer icon use a larger brain over a shaded lemon tile; header and menu-bar marks remain transparent. `scripts/BrandAssets.swift` generates these assets.
 
+## Layout and controls
+
+- **Left edges:** row circles and the add field’s plus start at 31px; all words start at 60px. The tests check this.
+- **Right edges:** cards, the add field and the footer end together. Scrollbars sit in the window margin.
+- **Text:** 13px for tasks and capture, 12px for tabs, 11px for supporting text and never smaller.
+- **Targets:** every control accepts clicks over at least 24×24px, even when it looks smaller.
+- **Height:** the list asks the window for up to 360px (320px for This week), then fits the height it gets. A window someone resizes keeps its height until the content changes.
+- **More below:** a soft fade at the bottom of a list means it scrolls.
+
+## Keyboard
+
+Up and Down move through tasks, including from the add field. Space completes, Return edits the title, Delete removes, Command–Z undoes. Focus moves to the next task after one leaves, and never leaves a field someone is typing in.
+
 ## First launch
 
 There is no tour. Someone with no saved tasks sees three steps inside the normal window, each skippable and remembered if they quit:
@@ -42,7 +55,7 @@ People updating from an earlier version never see it.
 
 ## Capture and focus
 
-The input reads “add something” inside a soft dashed container. Return saves and leaves capture ready for another task. The footer reads “Log your to do’s.”
+The input reads “add something” inside a soft dashed container. Return saves and leaves capture ready for another task. The footer reads “Log your to-dos.”
 
 Capture also reads a day at the end of the text and a #category anywhere in it. Always preview what was understood before saving and offer “Keep as text”. The category filter stays hidden until a category exists.
 
@@ -89,12 +102,14 @@ Motion should clarify what changed without delaying capture or creating another 
 
 - **Planning:** one continuous sliding yellow highlight, with a separate short content fade/settle. Preserve the highlight element through rerenders.
 - **Notes and day cards:** animate expansion downward and reverse on collapse; collapsed content remains inaccessible to keyboard and screen readers.
-- **Completion:** immediate yellow check and settling feedback, a left-to-right scratch, then row fade and handoff to history at approximately 480 ms. Retain Undo.
+- **Completion:** immediate yellow check and settling feedback, a line that runs through the words across every wrapped line, then the row fades, the gap closes and the task joins history at approximately 480 ms. Ticking several at once never restarts an animation. Retain Undo.
 - **Ordering:** show the destination before release, slide neighbors into place, then settle and briefly highlight the dropped task.
 - **Three-dot panel:** unfolds in 180 ms.
 - **Delete:** the row fades in 150 ms while its neighbors close the gap.
 - **Move:** a task leaving the view flies to its new tab, which pulses once.
 - **Clearing Today:** the brain gathers from its pixels.
+- **Press:** controls shrink slightly while held.
+- **Duration:** everything stays under 300 ms except completion, the glow after dropping a task, and gathering the brain.
 - **Keyboard:** Return, the global shortcut and keyboard-pressed buttons are instant. Only clicks unfold, fade or fly.
 - **Reduced motion:** respect OS preferences; the browser also offers a Reduce motion control. Keep static state feedback understandable without movement.
 

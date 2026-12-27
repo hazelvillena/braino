@@ -190,6 +190,20 @@ function refreshBuckets() {
   captureCategory.value = $('#new-bucket').value;
   renderCategoryMenu(categories);
 }
+const finishingSince = new Map();
+/** The task that takes this one's place when it leaves: the next row, or the one above. */
+function neighbourId(id) {
+  const rows = [
+    ...document.querySelectorAll('.tasks .task:not(.finishing), .tasks .task[data-id="' + id + '"]'),
+  ];
+  const index = rows.findIndex((row) => row.dataset.id === id);
+  return (rows[index + 1] || rows[index - 1])?.dataset.id;
+}
+function focusTask(id) {
+  const check = id && document.querySelector(`.tasks [data-id="${id}"] .check`);
+  if (check) check.focus();
+  else focusCapture();
+}
 function complete(task) {
   if (pending.has(task.id)) return;
   if (task.completed) {
@@ -201,16 +215,24 @@ function complete(task) {
   }
   const finish = () => {
     pending.delete(task.id);
+    finishingSince.delete(task.id);
     task = tasks.find((t) => t.id === task.id);
     if (!task) return;
+    // Only take focus back to the list if the person has not moved on to something else.
+    const active = document.activeElement;
+    const own = document.querySelector(`.tasks [data-id="${task.id}"]`);
+    const idle = !active || active === document.body || !!own?.contains(active);
+    const next = neighbourId(task.id);
+    const before = captureDragLayout();
     task.completed = true;
     task.completedAt = new Date().toISOString();
     save();
     setUndo({ kind: 'complete', id: task.id });
     render();
+    animateDragLayout(before);
     announce('A little lighter. Task completed.');
     if (view === 'Today' && !activeTasks(tasks, 'Today', null, 'all').length) gatherBrain();
-    $('.tasks .check, #new-task')?.focus({ preventScroll: true });
+    if (idle) focusTask(next);
   };
   if (reduce()) {
     finish();
@@ -220,12 +242,15 @@ function complete(task) {
   row?.classList.add('finishing');
   row?.querySelector('.check')?.setAttribute('disabled', '');
   pending.set(task.id, setTimeout(finish, 480));
-  setTimeout(() => document.querySelector(`[data-id="${task.id}"]`)?.classList.add('leaving'), 340);
+  finishingSince.set(task.id, performance.now());
 }
 function row(task, history = false) {
   const item = document.createElement('article');
   item.className = 'task' + (history ? ' completed' : '') + (pending.has(task.id) ? ' finishing' : '');
   item.dataset.id = task.id;
+  // A redraw partway through picks the animation up where it was.
+  if (finishingSince.has(task.id))
+    item.style.setProperty('--elapsed', `${finishingSince.get(task.id) - performance.now()}ms`);
   const check = document.createElement('button');
   check.className = 'check';
   check.disabled = pending.has(task.id);
@@ -274,6 +299,11 @@ function row(task, history = false) {
   requestAnimationFrame(sizeTitle);
   const scratch = document.createElement('span');
   scratch.className = 'scratch';
+  scratch.setAttribute('aria-hidden', 'true');
+  // Repeats the title invisibly, so the line follows the words across every wrapped line.
+  const words = document.createElement('span');
+  words.textContent = task.title;
+  scratch.append(words);
   wrap.append(title, scratch);
   body.append(wrap);
   let noteDisclosure = null;
@@ -354,14 +384,14 @@ function row(task, history = false) {
     expanded.clear();
     openField.clear();
     if (opening) expanded.add(task.id);
+    const before = !opening && byPointer(e) ? captureDragLayout() : null;
     render();
+    if (before) animateDragLayout(before);
     if (opening && byPointer(e)) unfold(document.querySelector(`[data-id="${task.id}"] .task-details`));
     document.querySelector(`[data-id="${task.id}"] .more`)?.focus({ preventScroll: true });
   };
   const controls = document.createElement('div');
   controls.className = 'task-actions';
-  if (noteDisclosure) controls.append(noteDisclosure);
-  controls.append(more);
   const remove = document.createElement('button');
   remove.className = 'delete-task';
   remove.type = 'button';
@@ -371,6 +401,8 @@ function row(task, history = false) {
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"/></svg>';
   remove.onclick = (e) => deleteTask(task, byPointer(e));
   controls.append(remove);
+  if (noteDisclosure) controls.append(noteDisclosure);
+  controls.append(more);
   if (!history) {
     item.append(dragHandle(task, item));
   }
@@ -889,6 +921,28 @@ function gatherBrain() {
   img.replaceWith(stage);
   setTimeout(() => stage.replaceWith(img), 640);
 }
+// The list asks the window for the height it wants, then fits whatever height it gets.
+let layoutQueued = false,
+  reportedHeight = 0;
+function reportLayout() {
+  if (!nativeData || layoutQueued) return;
+  layoutQueued = true;
+  requestAnimationFrame(() => {
+    layoutQueued = false;
+    const list = $('.tasks');
+    const listHeight = list.getBoundingClientRect().height;
+    const rest =
+      $('.window').getBoundingClientRect().height + $('.status').getBoundingClientRect().height - listHeight;
+    document.documentElement.style.setProperty('--list-room', Math.max(120, innerHeight - rest) + 'px');
+    const capped = getComputedStyle(list).maxHeight !== 'none';
+    const wanted = !capped ? listHeight : view === 'This week' ? 320 : Math.min(360, list.scrollHeight);
+    const height = rest + wanted;
+    // Unchanged content never overrides a height the person dragged the window to.
+    if (Math.abs(height - reportedHeight) < 1) return;
+    reportedHeight = height;
+    postNative({ type: 'layout', height });
+  });
+}
 function render() {
   renderedDay = dayKey();
   if (pointerReorder) endPointerReorder(false);
@@ -901,6 +955,12 @@ function render() {
   $('.count').hidden = !shown.length;
   if (welcomeStep === 'capture' && tasks.length) setWelcomeStep('shortcut');
   const list = $('.tasks');
+  const typing = document.activeElement?.matches('.tasks textarea') ? document.activeElement : null;
+  const typingIn = typing && {
+    selector: `[data-id="${typing.closest('.task').dataset.id}"] textarea.${typing.classList[typing.classList.length - 1]}`,
+    range: [typing.selectionStart, typing.selectionEnd],
+  };
+  const scrolled = list.scrollTop;
   list.replaceChildren();
   list.classList.toggle('weekly', view === 'This week');
   $('.capture-wrap').hidden = view === 'This week';
@@ -935,7 +995,21 @@ function render() {
   }
   renderHistory();
   if (view === 'This week') requestAnimationFrame(layoutWeekTail);
+  list.scrollTop = scrolled;
+  const resumed = typingIn && list.querySelector(typingIn.selector);
+  if (resumed) {
+    resumed.focus({ preventScroll: true });
+    resumed.setSelectionRange(...typingIn.range);
+  }
+  requestAnimationFrame(updateFade);
+  reportLayout();
 }
+/** A soft edge shows there is more list below. */
+function updateFade() {
+  const list = $('.tasks');
+  list.classList.toggle('fades', list.scrollHeight - list.scrollTop - list.clientHeight > 4);
+}
+$('.tasks').addEventListener('scroll', updateFade, { passive: true });
 function renderHistory() {
   $('.completed-section').hidden = !tasks.some((t) => t.completed);
   const history = completedTasks(tasks, $('#history-range').value, $('#from').value, $('#to').value, bucket);
@@ -1014,13 +1088,15 @@ $('.capture').onsubmit = (e) => {
   resetCaptureOptions();
   save();
   render();
+  $('.tasks').scrollTop = 0;
   $('#new-task').focus();
   announce(typed.date === undefined ? 'Added. One thing at a time.' : `Added to ${relativeDay(typed.date)}.`);
 };
-$('.capture-options').onclick = () => {
+$('.capture-options').onclick = (e) => {
   const el = $('.capture-details');
   el.hidden = !el.hidden;
   $('.capture-options').setAttribute('aria-expanded', !el.hidden);
+  if (!el.hidden && byPointer(e)) unfold(el);
 };
 $('#bucket-filter').onchange = (e) => {
   if (e.target.value === '__new__') {
@@ -1038,10 +1114,11 @@ $('#bucket-filter').onchange = (e) => {
   resetCaptureOptions();
   render();
 };
-$('.disclosure').onclick = () => {
+$('.disclosure').onclick = (e) => {
   const el = $('.completed-panel');
   el.hidden = !el.hidden;
   $('.disclosure').setAttribute('aria-expanded', !el.hidden);
+  if (!el.hidden && byPointer(e)) unfold(el);
 };
 $('#history-range').onchange = () => {
   $('.custom-dates').hidden = $('#history-range').value !== 'custom';
@@ -1241,10 +1318,18 @@ function renderCategoryMenu(categories) {
     menu.append(button);
   }
 }
-$('.category-trigger').onclick = () => {
+$('.category-trigger').onclick = (e) => {
   const open = $('.category-menu').hidden;
   $('.category-menu').hidden = !open;
   $('.category-trigger').setAttribute('aria-expanded', open);
+  if (open && byPointer(e))
+    $('.category-menu').animate(
+      [
+        { opacity: 0, transform: 'translateY(-4px) scale(.97)' },
+        { opacity: 1, transform: 'none' },
+      ],
+      { duration: 130, easing: 'cubic-bezier(.22,1,.36,1)' },
+    );
   if (open) $('.category-menu button')?.focus();
 };
 $('.category-menu').onkeydown = (e) => {
@@ -1354,21 +1439,22 @@ if (nativeData) {
 }
 
 if (nativeData) {
-  let queued = false;
-  const reportLayout = () => {
-    if (queued) return;
-    queued = true;
-    requestAnimationFrame(() => {
-      queued = false;
-      const height =
-        $('.window').getBoundingClientRect().height + $('.status').getBoundingClientRect().height;
-      postNative({ type: 'layout', height });
-    });
-  };
   new ResizeObserver(reportLayout).observe($('.window'));
   new ResizeObserver(reportLayout).observe($('.status'));
-  reportLayout();
 }
+addEventListener('resize', () => {
+  reportLayout();
+  const list = $('.tasks.weekly');
+  const today = list?.querySelector('.is-today');
+  const gap = () => today.getBoundingClientRect().top - list.getBoundingClientRect().top;
+  // Today stays at the top through a resize, unless the person has scrolled elsewhere.
+  const pinned = today && Math.abs(gap()) < 80;
+  requestAnimationFrame(() => {
+    layoutWeekTail();
+    if (pinned && today.isConnected) list.scrollTop += gap();
+    updateFade();
+  });
+});
 
 function clearDropMarks() {
   for (const el of document.querySelectorAll('.drop-before,.drop-after,.day-drop'))
@@ -1438,7 +1524,9 @@ function captureDragLayout() {
 function animateDragLayout(before, skipId = null) {
   if (reduce()) return;
   const nodes = [...document.querySelectorAll('.tasks .week-day,.tasks .task:not(.is-dragging)')];
-  for (const node of nodes) for (const animation of node.getAnimations()) animation.cancel();
+  for (const node of nodes)
+    for (const animation of node.getAnimations())
+      if (!(animation instanceof CSSAnimation)) animation.cancel();
   const after = new Map(nodes.map((node) => [dragLayoutKey(node), node.getBoundingClientRect()]));
   for (const node of nodes) {
     const key = dragLayoutKey(node),
@@ -1677,4 +1765,42 @@ document.addEventListener('keydown', (e) => {
     resetCaptureOptions();
     $('#new-task').focus();
   } else if (nativeData) postNative({ type: 'hide' });
+});
+// Lists work like other Mac task apps: arrows move, Space completes, Return edits, Delete removes.
+document.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.isComposing) return;
+  const from = document.activeElement;
+  const checks = [...document.querySelectorAll('.tasks .check:not(:disabled)')].filter((n) => n.offsetParent);
+  if (from === $('#new-task')) {
+    if (e.key !== 'ArrowUp' || !checks.length) return;
+    e.preventDefault();
+    checks.at(-1).focus();
+    return;
+  }
+  const index = checks.indexOf(from);
+  if (index < 0) return;
+  const id = from.closest('.task').dataset.id;
+  if (e.key === 'ArrowUp') checks[index - 1]?.focus();
+  else if (e.key === 'ArrowDown') {
+    if (checks[index + 1]) checks[index + 1].focus();
+    else if (view !== 'This week') $('#new-task').focus();
+  } else if (e.key === 'Enter') {
+    const title = from.closest('.task').querySelector('.title');
+    title.focus();
+    title.setSelectionRange(title.value.length, title.value.length);
+  } else if (e.key === 'Backspace' || e.key === 'Delete') {
+    const next = neighbourId(id);
+    deleteTask(tasks.find((t) => t.id === id));
+    focusTask(next);
+  } else return;
+  e.preventDefault();
+});
+// Command-Z undoes the last action, unless there is text it should undo instead.
+document.addEventListener('keydown', (e) => {
+  if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'z') return;
+  const from = document.activeElement;
+  const undo = $('.status button');
+  if (undo.hidden || (from?.matches('input, textarea') && from.value)) return;
+  e.preventDefault();
+  undo.click();
 });

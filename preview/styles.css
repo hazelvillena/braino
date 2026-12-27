@@ -378,22 +378,6 @@ nav button.active {
   font-weight: 500;
   overflow-wrap: anywhere;
 }
-.scratch {
-  position: absolute;
-  left: -2px;
-  right: -3px;
-  top: 52%;
-  height: 2px;
-  background: var(--ink);
-  border-radius: 3px;
-  transform: scaleX(0);
-  transform-origin: left center;
-  pointer-events: none;
-}
-.task.completed .scratch {
-  transform: scaleX(1);
-  background: var(--muted);
-}
 .task.completed .title {
   color: var(--muted);
 }
@@ -414,9 +398,6 @@ nav button.active {
 .task.finishing .check svg {
   animation: check-draw 170ms ease-out forwards;
 }
-.task.finishing .scratch {
-  animation: scratch 240ms 80ms var(--ease) forwards;
-}
 .task.finishing::after {
   content: '';
   position: absolute;
@@ -428,9 +409,6 @@ nav button.active {
   border-radius: 50%;
   animation: ring 370ms ease-out forwards;
   pointer-events: none;
-}
-.task.leaving {
-  animation: leave 190ms var(--ease) forwards;
 }
 .meta {
   font-size: 11px;
@@ -705,8 +683,8 @@ kbd {
   text-decoration: underline;
 }
 @keyframes scratch {
-  to {
-    transform: scaleX(1);
+  from {
+    background-size: 0 1.5px;
   }
 }
 @keyframes check-draw {
@@ -748,9 +726,6 @@ kbd {
     animation: none !important;
     transition: none !important;
   }
-  .task.finishing .scratch {
-    transform: scaleX(1);
-  }
   .task.finishing .check svg {
     stroke-dashoffset: 0;
   }
@@ -759,9 +734,6 @@ body.reduce-motion *,
 body.reduce-motion *::after {
   animation: none !important;
   transition: none !important;
-}
-body.reduce-motion .task.finishing .scratch {
-  transform: scaleX(1);
 }
 body.reduce-motion .task.finishing .check svg {
   stroke-dashoffset: 0;
@@ -814,9 +786,9 @@ nav .pill-highlight {
 }
 nav.ready .pill-highlight {
   transition:
-    transform 430ms cubic-bezier(0.22, 1, 0.36, 1),
-    width 430ms cubic-bezier(0.22, 1, 0.36, 1),
-    height 430ms cubic-bezier(0.22, 1, 0.36, 1);
+    transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 nav button {
   position: relative;
@@ -1273,7 +1245,7 @@ footer {
 }
 
 .tasks:not(.weekly) {
-  max-height: min(45vh, 360px);
+  max-height: var(--list-room, 360px);
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--dash) transparent;
@@ -1590,7 +1562,7 @@ footer {
 /* Weekly planning stays a panel, not a long page. */
 .tasks.weekly,
 .tasks.weekly:has(.task-details) {
-  max-height: min(48vh, 370px);
+  max-height: var(--list-room, 320px);
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -1709,7 +1681,7 @@ footer {
 
 .tasks.weekly,
 .tasks.weekly:has(.task-details) {
-  height: min(48vh, 370px);
+  height: var(--list-room, 320px);
 }
 .tasks.weekly .week-day,
 .tasks.weekly .week-day:first-child {
@@ -2182,4 +2154,174 @@ nav button.active,
 .tasks:has(> .empty) {
   max-height: none;
   overflow: visible;
+}
+
+/* The completed line runs through the words only, across every wrapped line. */
+.scratch {
+  position: absolute;
+  inset: 0;
+  color: transparent;
+  font: 500 13px/20px var(--font);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  user-select: none;
+}
+.finishing .scratch span,
+.completed .scratch span {
+  background: linear-gradient(var(--muted), var(--muted)) 0 54% / 100% 1.5px no-repeat;
+}
+.finishing .scratch span {
+  animation: scratch 240ms calc(80ms + var(--elapsed, 0ms)) var(--ease) backwards;
+}
+.task.finishing {
+  animation: leave 190ms calc(290ms + var(--elapsed, 0ms)) var(--ease) forwards;
+}
+.task.finishing .check,
+.task.finishing .check svg,
+.task.finishing::after {
+  animation-delay: var(--elapsed, 0ms);
+}
+.task.finishing::after {
+  left: 10px;
+  top: 9px;
+}
+
+/* One left edge for icons (31px) and one for words (60px), in rows and the add field alike. */
+.task {
+  padding: 11px 12px;
+}
+.week-day .task {
+  padding: 8px 0 8px 10px;
+}
+.inline-add {
+  gap: 11px;
+}
+.drag-handle {
+  position: absolute;
+  left: 1px;
+  top: 11px;
+  z-index: 2;
+  margin: 0;
+}
+.week-day .drag-handle {
+  left: -2px;
+  top: 8px;
+}
+.inline-title,
+.week-day .title,
+.capture input,
+.inline-add input {
+  font-size: 13px;
+}
+nav button {
+  font-size: 12px;
+}
+.capture-details {
+  padding: 10px 0 6px 42px;
+  gap: 8px;
+}
+.capture-preview {
+  padding-left: 42px;
+}
+
+/* Cards end on the same right edge in every view; the scrollbar sits in the margin. */
+.tasks,
+.tasks.weekly,
+.tasks.weekly:has(.task-details) {
+  margin-right: -10px;
+  padding-right: 10px;
+}
+.tasks.fades {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent);
+}
+
+/* Every control is at least 24px to click, whatever size it looks. */
+.task-actions {
+  gap: 2px;
+  margin: -2px -3px 0 0;
+}
+.task-actions button,
+.task-actions .note-toggle {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 6px;
+}
+.task-actions button:hover {
+  background: var(--hover);
+}
+.check::before,
+.capture button::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+}
+.capture button {
+  position: relative;
+}
+.category-trigger,
+.shortcut {
+  min-height: 24px;
+}
+.shortcut {
+  padding: 5px 6px;
+  margin: -5px -6px;
+}
+.week-day .day-heading {
+  align-items: center;
+  min-height: 24px;
+  margin: -5px 0;
+}
+.capture-options {
+  opacity: 0.7;
+}
+.capture-options:hover,
+.capture:focus-within .capture-options {
+  opacity: 1;
+}
+
+/* Buttons answer the press itself, not only the release. */
+@media (prefers-reduced-motion: no-preference) {
+  .check,
+  .task-actions button,
+  .move-chips button,
+  .category-choices button,
+  .welcome button,
+  .pin {
+    transition:
+      scale 120ms var(--ease),
+      background 150ms,
+      border-color 150ms,
+      opacity 140ms,
+      color 140ms;
+  }
+  .check:active,
+  .task-actions button:active,
+  .pin:active {
+    scale: 0.88;
+  }
+  .move-chips button:active,
+  .category-choices button:active,
+  .welcome button:active {
+    scale: 0.96;
+  }
+}
+
+.capture input,
+.inline-add input {
+  padding: 0;
+}
+.heading {
+  min-height: 24px;
+}
+/* The open panel runs under the row's buttons to the card's right edge. */
+.task .task-details {
+  margin-right: -58px;
+}
+
+/* Leaves room for the list's scrollbar, which sits in the window margin. */
+.view-content {
+  margin-right: -10px;
+  padding-right: 10px;
 }

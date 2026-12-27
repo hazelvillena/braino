@@ -23,6 +23,7 @@ You already have places to keep tasks. Braino focuses on making capture easy to 
 - **Tidy categories:** Choose **Edit categories…** in the category menu to rename or delete one. Its tasks are always kept.
 - **There when you start your Mac:** Turn on **Open Braino at login** in Settings (Cmd+,).
 - **A little room for mistakes:** The on-screen Undo button restores your latest completion, deletion, move or category change. Hover over a task to reveal Delete.
+- **Work from the keyboard:** Arrows move through tasks, Space completes, Return edits, Delete removes and Command–Z undoes.
 - **Light or dark:** Braino follows your Mac’s appearance.
 - **Stay within reach:** Use the pin to keep Braino above other windows. Closing its window leaves the app running in the menu bar; use Quit Braino to exit.
 

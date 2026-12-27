@@ -334,3 +334,76 @@ test('The first screen never scrolls, even in a short window', async (t) => {
     'visible',
   );
 });
+const focused = (page) =>
+  page.evaluate(() => document.activeElement.getAttribute('aria-label') || document.activeElement.id);
+test('Arrows, Space, Return, Delete and Undo work the list from the keyboard', async (t) => {
+  const page = await open(t, [
+    task('one', '2026-12-27'),
+    task('two', '2026-12-27'),
+    task('three', '2026-12-27'),
+  ]);
+  await page.focus('#new-task');
+  await page.keyboard.press('ArrowUp');
+  assert.equal(await focused(page), 'Complete three');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Space');
+  assert.deepEqual(await titles(page), ['one', 'three']);
+  assert.equal(await focused(page), 'Complete three');
+  await page.keyboard.press('Backspace');
+  assert.deepEqual(await titles(page), ['one']);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await titles(page), ['one', 'three']);
+  await page.focus('.tasks .check');
+  await page.keyboard.press('Enter');
+  assert.equal(await focused(page), 'Task title for one');
+});
+test('Finishing a task never takes focus from what is being typed', async (t) => {
+  const page = await open(t, [task('one', '2026-12-27'), task('two', '2026-12-27')], {
+    motion: 'no-preference',
+  });
+  await page.click('.tasks .check');
+  await page.click('.title >> nth=1');
+  await page.keyboard.press('End');
+  await page.keyboard.type(' more');
+  await page.clock.runFor(700);
+  await page.keyboard.type(' words');
+  assert.deepEqual(await titles(page), ['two more words']);
+});
+test('The list asks for the height it needs and respects a dragged window', async (t) => {
+  const many = Array.from({ length: 7 }, (_, i) => task('t' + i, '2026-12-27'));
+  const page = await open(t, many);
+  const asked = () => page.evaluate(() => sent.filter((m) => m.type === 'layout'));
+  const overflow = () =>
+    page.evaluate(() => {
+      const list = document.querySelector('.tasks');
+      return list.scrollHeight - list.clientHeight;
+    });
+  // The browser reports a resize on its next real frame, so keep the clock moving until it lands.
+  const until = async (check) => {
+    for (let i = 0; i < 40; i++) {
+      await page.clock.runFor(50);
+      if (await check()) return true;
+      await new Promise((done) => setTimeout(done, 25));
+    }
+    return false;
+  };
+  assert.ok(await until(async () => (await asked()).length));
+  await page.setViewportSize({ width: 410, height: Math.ceil((await asked()).at(-1).height) });
+  assert.ok(await until(async () => (await overflow()) <= 1));
+  const count = (await asked()).length;
+  await page.setViewportSize({ width: 410, height: 420 });
+  assert.ok(await until(async () => (await overflow()) > 1));
+  assert.equal((await asked()).length, count);
+  assert.ok(
+    await page.evaluate(
+      () => document.querySelector('.capture').getBoundingClientRect().bottom < innerHeight,
+    ),
+  );
+});
+test('Row and add-field icons and words share the same left edges', async (t) => {
+  const page = await open(t, [task('one', '2026-12-27')]);
+  const left = (selector) =>
+    page.evaluate((s) => document.querySelector(s).getBoundingClientRect().left, selector);
+  assert.equal(await left('.tasks .check'), await left('.capture button'));
+  assert.equal(await left('.tasks .title'), await left('#new-task'));
+});
