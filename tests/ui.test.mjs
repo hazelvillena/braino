@@ -326,3 +326,11 @@ test('Text stays readable in light and dark', async (t) => {
     assert.deepEqual(failures, [], scheme);
   }
 });
+test('The first screen never scrolls, even in a short window', async (t) => {
+  const page = await open(t, [], { native: { welcome: 'capture' } });
+  await page.setViewportSize({ width: 410, height: 420 });
+  assert.equal(
+    await page.evaluate(() => getComputedStyle(document.querySelector('.tasks')).overflowY),
+    'visible',
+  );
+});

@@ -2178,3 +2178,8 @@ nav button.active,
   color: var(--muted);
   opacity: 1;
 }
+/* The empty state always shows in full; the window grows to fit it. */
+.tasks:has(> .empty) {
+  max-height: none;
+  overflow: visible;
+}
