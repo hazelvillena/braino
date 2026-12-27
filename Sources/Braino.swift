@@ -489,12 +489,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         frame.origin = NSPoint(x: window.frame.minX, y: window.frame.maxY - frame.height)
         window.setFrame(frame, display: true)
     }
-    }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         loaded = true
-        webView.evaluateJavaScript("document.querySelector('.window').getBoundingClientRect().height + document.querySelector('.status').getBoundingClientRect().height") { [weak self] value, _ in
-            if let number = value as? NSNumber { self?.fitWindow(number.doubleValue) }
-        }
     }
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = navigationAction.request.url else { decisionHandler(.cancel); return }
