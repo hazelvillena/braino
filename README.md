@@ -8,6 +8,8 @@
 
 Braino is a compact, local Mac app for small tasks. Press **Control–Space**, write something down, and tuck it away with the same shortcut.
 
+![Writing a note, pressing Control–Space, typing “Call Sam #work” into Braino, then hiding it with the same shortcut and carrying on.](docs/media/braino-demo.gif)
+
 You already have places to keep tasks. Braino focuses on making capture easy to reach, with no account or workspace setup before your first task. Categories, notes and due dates can wait until you need them.
 
 ## Using Braino

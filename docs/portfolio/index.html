@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Braino project page</title>
+<meta name="claude:search" content="A project page and media kit for Braino, a tiny open source Mac app for small tasks. It shows a looping demo of the keyboard shortcut, diagrams of how capture and saving work, short feature loops, light and dark screens, and a table of every image and video file. Bold yellow and off-white, like a product landing page or design portfolio case study.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta property="og:image" content="assets/social-preview.png">
+<link rel="icon" href="assets/glyph.png">
+<style>
+:root{color-scheme:light;--ink:#191a17;--yellow:#f5d928;--ground:#eceae0;--muted:#5d5f55;--night:#161714}
+*{box-sizing:border-box;min-width:0;margin:0}
+body{background:var(--ground);color:var(--ink);font:17px/1.55 -apple-system,BlinkMacSystemFont,'Inter','Segoe UI',sans-serif;overflow-x:clip}
+section,header,footer{padding:clamp(40px,7vw,104px) max(16px,calc((100vw - 1160px)/2),5vw)}
+h1,h2{font-weight:750;letter-spacing:-.04em;line-height:1.03;text-wrap:balance}
+h1{font-size:clamp(42px,7vw,84px)}
+h2{font-size:clamp(28px,3.6vw,42px)}
+h3{font-size:19px;letter-spacing:-.02em}
+p{max-width:34em;text-wrap:pretty}
+a{color:inherit;text-underline-offset:3px}
+img,video{display:block;width:100%;height:auto}
+.lead{font-size:clamp(18px,2vw,22px);margin-top:16px;color:#4b4308}
+.yellow{background:var(--yellow)}.night{background:var(--night);color:#f9f8f2}
+.logo{display:flex;align-items:center;gap:10px;font-weight:750;font-size:24px;letter-spacing:-.04em;margin-bottom:clamp(28px,5vw,64px)}
+.logo img{width:36px}.logo a{margin-left:auto;font-size:16px;font-weight:600;letter-spacing:0;padding:10px 0}
+.film{position:relative}.film video{border-radius:clamp(10px,1.4vw,18px);background:#0001}
+header .film{margin-top:clamp(28px,4vw,56px)}
+.film button{position:absolute;right:12px;bottom:12px;width:44px;height:44px;border:0;border-radius:50%;background:#191a17d9;color:#fff;display:grid;place-items:center;cursor:pointer}
+.film button:focus-visible,a:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+.film svg{width:18px;fill:currentColor}
+.film .play{display:none}.film.still .play{display:block}.film.still .pause{display:none}
+.board{padding:0}.board img{max-width:1440px;margin:auto}
+.words{display:grid;grid-template-columns:1fr 1fr;gap:16px 48px;align-items:start}
+.words+.three{margin-top:44px}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
+.three h3{margin:16px 0 4px}.three p{color:var(--muted);font-size:16px}
+table{width:100%;border-collapse:collapse;margin-top:32px;font-size:16px}
+th,td{text-align:left;padding:14px 16px 14px 0;border-top:1px solid #191a1726;vertical-align:top}
+th{font-weight:650}thead th{border:0;color:var(--muted);font-weight:500}
+@media(max-width:720px){.words,.three{grid-template-columns:minmax(0,1fr)}.three{gap:36px}thead{display:none}tr{display:block;border-top:1px solid #191a1726;padding:12px 0}th,td{display:block;border:0;padding:1px 0}}
+</style>
+</head>
+<body>
+<header class="yellow">
+  <div class="logo"><img src="assets/glyph.png" alt="">braino<a href="https://github.com/hazelvillena/braino">View on GitHub</a></div>
+  <h1>One shortcut.<br>Start typing.</h1>
+  <p class="lead">A tiny Mac app for small tasks. Press Control–Space, write it down, and get back to what you were doing.</p>
+  <div class="film" data-tall="assets/demo-tall"><video data-src="assets/demo-wide" width="1920" height="1200" poster="assets/demo-wide-poster.jpg" muted loop playsinline preload="metadata" aria-label="Someone is writing a note. They press Control–Space, Braino appears, they type Call Sam #work and press Return. The task joins the list, the same shortcut hides Braino, and they carry on writing."></video></div>
+</header>
+
+<section class="words">
+  <h2>Writing it down should be easy.</h2>
+  <p>A task pops into your head while you’re busy. Opening an app, finding the right list and filling in the details can turn a small thought into an interruption. Braino keeps the way in short, and lets everything else wait.</p>
+</section>
+
+<section class="board yellow"><picture><source media="(max-width:720px)" srcset="assets/loop-tall.png" width="1080" height="1350"><img src="assets/loop-wide.png" width="2880" height="1800" loading="lazy" alt="There and back: from what you’re doing, Control–Space opens Braino, you type and press Return, and Control–Space hides it again, so you’re back to it."></picture></section>
+<section class="board"><picture><source media="(max-width:720px)" srcset="assets/sentence-tall.png" width="1080" height="1350"><img src="assets/sentence-wide.png" width="2880" height="1800" loading="lazy" alt="Write it how you’d say it: Call Sam tomorrow #work becomes the task Call Sam, the day Tomorrow and the category Work."></picture></section>
+
+<section style="background:#f9f8f2">
+  <div class="words"><h2>Small moves, clear feedback.</h2><p>Every change shows where it went. Anything you do with the pointer has a short motion, keyboard actions are instant, and Braino follows the Mac’s reduced motion setting.</p></div>
+  <div class="three">
+    <div><div class="film"><video data-src="assets/loop-move" width="1200" height="900" poster="assets/loop-move-poster.jpg" muted loop playsinline preload="metadata" aria-label="Opening a task’s menu and choosing Tomorrow. The task leaves Today."></video></div><h3>Move</h3><p>Pick another day and the task heads there. Undo is right below.</p></div>
+    <div><div class="film"><video data-src="assets/loop-finish" width="1200" height="900" poster="assets/loop-finish-poster.jpg" muted loop playsinline preload="metadata" aria-label="Ticking the last task. Pixels gather into the Braino brain with the words A little breathing room."></video></div><h3>Finish</h3><p>Clear the day and the pixels gather into a brain.</p></div>
+    <div><div class="film"><video data-src="assets/loop-views" width="1200" height="900" poster="assets/loop-views-poster.jpg" muted loop playsinline preload="metadata" aria-label="Switching between Today, This week and Someday."></video></div><h3>Look ahead</h3><p>Views slide in from the side you clicked, and the window fits what’s there.</p></div>
+  </div>
+</section>
+
+<section class="board"><picture><source media="(max-width:720px)" srcset="assets/views-tall.png" width="1080" height="1350"><img src="assets/views-wide.png" width="2880" height="1800" loading="lazy" alt="Now, soon, or someday: Braino’s three views, Today, This week and Someday."></picture></section>
+<section class="board yellow"><picture><source media="(max-width:720px)" srcset="assets/edit-tall.png" width="1080" height="1350"><img src="assets/edit-wide.png" width="2880" height="1800" loading="lazy" alt="Change your mind in one tap: a task’s menu offers Today, Tomorrow, Next week and Someday, then one detail at a time."></picture></section>
+<section class="board" id="dark"><picture><source media="(max-width:720px)" srcset="assets/dark-tall.png" width="1080" height="1350"><img src="assets/dark-wide.png" width="2880" height="1800" loading="lazy" alt="Braino in light and dark mode."></picture></section>
+<section class="board"><picture><source media="(max-width:720px)" srcset="assets/local-tall.png" width="1080" height="1350"><img src="assets/local-wide.png" width="2880" height="1800" loading="lazy" alt="Your tasks stay on your Mac: the interface sends edits to the Mac app, which saves two plain files, tasks.json and categories.json."></picture></section>
+
+<section style="background:#f9f8f2">
+  <h2>What’s in the kit</h2>
+  <table>
+    <thead><tr><th>File</th><th>Use it for</th><th>Size</th></tr></thead>
+    <tbody>
+      <tr><th>hero, loop, sentence, views, edit, dark, local</th><td>The story, in order. Each comes as -wide for computers and -tall for phones.</td><td>2880 × 1800<br>1080 × 1350</td></tr>
+      <tr><th>demo-wide, demo-tall</th><td>The first thing on the page. Eight seconds, silent.</td><td>1920 × 1200<br>1080 × 1350</td></tr>
+      <tr><th>loop-move, loop-finish, loop-views</th><td>One feature each, under five seconds.</td><td>1200 × 900</td></tr>
+      <tr><th>social-preview</th><td>GitHub’s social preview and shared links.</td><td>1280 × 640</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<footer class="yellow">
+  <h2>Free, open source and small on purpose.</h2>
+  <p class="lead">For Apple Silicon Macs with macOS 14 or newer. <a href="https://github.com/hazelvillena/braino">See Braino on GitHub</a></p>
+</footer>
+
+<script>
+{
+  // Videos play only while they are on screen, never by themselves with reduced motion.
+  const calm = matchMedia('(prefers-reduced-motion: reduce)'), narrow = matchMedia('(max-width:720px)');
+  const films = [...document.querySelectorAll('.film')];
+  for (const film of films) {
+    const video = film.querySelector('video'), button = document.createElement('button');
+    const base = (narrow.matches && film.dataset.tall) || video.dataset.src;
+    if (base !== video.dataset.src) { video.width = 1080; video.height = 1350; video.poster = base + '-poster.jpg'; }
+    video.src = base + '.mp4';
+    button.type = 'button';
+    button.innerHTML = '<svg class="pause" viewBox="0 0 20 20"><path d="M5 3h3.5v14H5zM11.5 3H15v14h-3.5z"/></svg><svg class="play" viewBox="0 0 20 20"><path d="M5 2.5v15l12-7.5z"/></svg>';
+    const show = () => { film.classList.toggle('still', video.paused); button.setAttribute('aria-label', video.paused ? 'Play video' : 'Pause video'); };
+    film.stopped = calm.matches;
+    button.addEventListener('click', () => { film.stopped = !video.paused; video.paused ? video.play().catch(() => {}) : video.pause(); });
+    video.addEventListener('play', show); video.addEventListener('pause', show);
+    film.append(button); show();
+  }
+  const seen = new IntersectionObserver((entries) => entries.forEach(({ target, isIntersecting }) => {
+    const video = target.querySelector('video');
+    if (!isIntersecting) video.pause(); else if (!target.stopped) video.play().catch(() => {});
+  }), { threshold: 0.35 });
+  films.forEach((film) => seen.observe(film));
+}
+</script>
+</body>
+</html>

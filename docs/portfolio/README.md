@@ -1,40 +1,57 @@
-# Portfolio handoff
+# Portfolio and media kit
 
 **One shortcut. Start typing.**
 
-This is the current Braino story: people already have places to keep tasks. Braino explores a shorter way into capture, with a global shortcut, a compact window and optional organization. It is a companion to existing workflows, inspired by the immediacy of a sticky note.
+Open [index.html](index.html) to see the whole kit as a finished project page. Copy its order, or take single files from [assets](assets).
 
-Describe the aim as reducing friction, rather than promising that the app is frictionless for everyone. The previous “nowhere to put it” narrative is retired.
+People already have places to keep tasks. Braino explores a shorter way in: a global shortcut, a small window and optional details. Describe the aim as reducing friction, not as being frictionless for everyone.
 
-## One asset per purpose
+## Files
 
-The current upload kit has six visual assets: four stills, one desktop hotkey loop and one square gallery cover. It excludes alternate image formats, a duplicate desktop still, GIF previews and repeated posters. A single START-HERE guide contains the order and suggested copy.
+Each image comes as `-wide` (2880 × 1800) for computers and `-tall` (1080 × 1350) for phones and social posts.
 
-| Section | Asset | Message |
-| --- | --- | --- |
-| Problem | [Problem](assets/01-problem.jpg) | Writing it down should be easy. |
-| Solution | [Solution](assets/02-solution.jpg) | One shortcut. Start typing. |
-| Platform | [Planning](assets/03-platform.jpg) | Small by design. Easy to reach. |
-| Desktop interaction | [Hotkey loop](../media/braino-hotkey.mp4) | Show, capture, tuck away. Use once, without an additional desktop still. |
-| Positioning | [Alongside your workflow](assets/05-positioning.jpg) | Keep your workflow. Add a shortcut. |
-| Gallery tile | [Square graphic cover](../media/braino-gallery-square.mp4) | A standalone graphic for the project gallery. |
+| File | Message |
+| --- | --- |
+| `hero` | One shortcut. Start typing. |
+| `loop` | There and back. A diagram of the shortcut. |
+| `sentence` | Write it how you’d say it. A diagram of typed days and categories. |
+| `views` | Now, soon, or someday. |
+| `edit` | Change your mind in one tap. |
+| `dark` | Day and night. |
+| `local` | Your tasks stay on your Mac. A diagram of how tasks are saved. |
 
-Page stills are 1600 × 1200. The upload kit uses one PNG per still; the JPEGs linked here are repository documentation previews. File numbers guide ordering, not labels inside the images.
+| Video | Use |
+| --- | --- |
+| `demo-wide`, `demo-tall` | Eight seconds, silent. Put it first on the page. |
+| `loop-move`, `loop-finish`, `loop-views` | One feature each, 1200 × 900, under five seconds. |
+| [Gallery tile](../media/braino-gallery-square.mp4) | The abstract pixel animation, for a project gallery. |
 
-The problem image uses plain capture steps to explain the effort before writing. Positioning uses a different, centered yellow composition: Braino's quick-capture bar floats over an existing workspace. It explains where Braino fits rather than repeating the problem.
+`social-preview.png` (1280 × 640) is for GitHub’s social preview. [braino-demo.gif](../media/braino-demo.gif) is the demo for the repository README.
 
-[Editable case-study copy](case-study-copy.md) provides short website text. Add your actual role, timeframe and observations; do not add invented results or time-saved figures.
+## Using the videos
 
-## Motion usage
+- Use `autoplay muted loop playsinline` with the matching `-poster.jpg`.
+- Give every video a pause button. The [accessibility guideline](https://www.w3.org/WAI/WCAG22/Understanding/pause-stop-hide) asks for one when motion runs longer than five seconds.
+- Do not autoplay for people who use reduced motion.
+- `index.html` does all three, and swaps in the phone versions on small screens.
 
-The desktop loop is seven seconds, silent, with a keypress cue, spring entry, capture highlight and quick tuck-away. It uses the real interface and sample tasks in a staged composition. It is not a native-app recording or a change to the app's animation.
+## Rebuilding the kit
 
-The square gallery tile is a separate 6.4-second abstract pixel animation, without a wordmark, tagline or interface chrome. It belongs in the gallery rather than repeating the desktop demo.
+Everything is drawn from the real interface, so it can be redone after a design change. It needs Playwright and ffmpeg.
 
-Use MP4 on websites with `autoplay`, `muted`, `loop` and `playsinline`. Preserve aspect ratios and respect reduced-motion preferences. Documentation retains a [static desktop fallback](../media/braino-desktop.jpg) and [gallery poster](../media/braino-gallery-poster.png); these are not additional assets in the streamlined upload kit.
+```sh
+python3 scripts/bundle_ui.py
+node docs/portfolio/source/render.mjs
+```
 
-## Product claims
+Add names to redo only some files, such as `hero` or `film-demo`. Scenes and wording are in `source/stage.js`. The posters and the README animation are exported from the finished videos.
 
-Ground the story in implemented behavior: global shortcut access, focused capture, optional metadata, a compact local window and lightweight planning. Faster capture or less interruption are goals to evaluate, not measured outcomes. Agent integration remains planned.
+## What to claim
 
-See [product intent](../product.md) and [the design system](../design-system.md) for the current rationale and implementation guidance.
+Stay with what the app does: the shortcut, quick capture, optional details, a small window and local files. Faster capture and fewer interruptions are goals, not measured results. Add your own role, timeframe and observations, without invented numbers. Agent integration is planned, not available.
+
+The desktop in the demo is staged around the real interface. It is not a screen recording.
+
+The numbered JPEGs in `assets`, `braino-hotkey` and `braino-desktop` belong to the earlier kit and show the older design.
+
+See [case-study copy](case-study-copy.md), [product intent](../product.md) and [the design system](../design-system.md).

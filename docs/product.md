@@ -47,16 +47,13 @@ Useful future checks: can someone add a first task without explanation, find the
 
 ## Portfolio materials
 
-The current kit follows this sequence:
+The [project page](portfolio/index.html) tells the story in this order:
 
-1. The capture moment: writing it down should be easy.
-2. The response: one shortcut, then typing.
-3. The platform: a compact Mac app with optional structure.
-4. A single desktop show/hide loop, without a duplicate desktop still.
-5. Positioning: “Keep your workflow. Add a shortcut,” shown as a capture bar alongside existing tools.
+1. A demo of the whole loop: writing, shortcut, typing, shortcut, writing again.
+2. The capture moment: writing it down should be easy.
+3. Two diagrams: “There and back” shows the shortcut, and “Write it how you’d say it” shows how a sentence becomes a task.
+4. Three short loops, one feature each.
+5. The three views, quick editing, and light and dark.
+6. A diagram of where tasks are kept.
 
-The gallery cover is an abstract pixel animation. The desktop demo below is a staged motion illustration using the real UI and sample tasks; it is not a recording or a claim that the native app uses these exact presentation effects.
-
-![Illustrative Control–Space demo: the keycaps press, Braino springs into view, capture is highlighted, and the window tucks away.](media/braino-hotkey.gif)
-
-Use the static [desktop poster](media/braino-desktop.jpg) for reduced motion. Website copy and asset guidance live in [the portfolio handoff](portfolio/README.md).
+Everything uses the real interface with sample tasks. The desktop around it is staged, so describe the demo as an illustration rather than a recording. File sizes, uses and how to rebuild the kit are in [the portfolio guide](portfolio/README.md).

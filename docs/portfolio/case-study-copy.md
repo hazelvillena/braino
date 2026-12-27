@@ -4,17 +4,25 @@
 
 A task pops into your head. You want to write it down and get back to what you were doing. Opening an app, finding a list and deciding how to organize it can turn a small thought into an interruption.
 
-## One shortcut. Start typing.
+## There and back
 
-Control–Space brings up Braino with the task field ready. Type, press Return, and tuck it away with the same shortcut. Notes, categories and due dates are optional.
+Control–Space brings up Braino with the task field ready. Type, press Return, and hide it with the same shortcut. You’re back where you were.
 
-## Small by design. Easy to reach.
+## Write it how you’d say it
 
-A compact local Mac app for Today, This week and Someday. Just enough structure when you want it, with a small window that stays within reach.
+“Call Sam tomorrow #work” becomes a task, a day and a category. Braino shows what it understood before you save, and you can keep the words as they are.
 
-## Keep your workflow. Add a shortcut.
+## Now, soon, or someday
 
-Braino sits alongside the tools you already use. It gives small tasks a quick place to land, with the immediacy of a sticky note and the reach of a keyboard shortcut.
+Three views: Today, This week and Someday. Moving a task between them takes one tap, and Undo is always there.
+
+## Small moves, clear feedback
+
+Every change shows where it went. Clear the day and the pixels gather into a brain. Keyboard actions are instant, and Braino follows the Mac’s reduced motion setting.
+
+## Your tasks stay on your Mac
+
+No account, no cloud and no analytics. Tasks are saved in two plain files you can open yourself. Braino sits alongside the tools you already use.
 
 ## Scope
 
