@@ -29,6 +29,10 @@ jobs:
           sleep 8
           kill -0 $pid
           screencapture -x launch.png || true
+          osascript -e 'tell application "System Events" to keystroke "," using command down' || true
+          sleep 2
+          screencapture -x settings.png || true
+          kill -0 $pid
           kill $pid
       - uses: actions/upload-artifact@v4
         with:
@@ -36,3 +40,4 @@ jobs:
           path: |
             dist/Braino.dmg
             launch.png
+            settings.png

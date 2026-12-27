@@ -1,6 +1,6 @@
 # Braino design system
 
-Current implementation: **0.8.1**. The shared HTML, CSS and JavaScript in `preview/` define the interface in both the browser and the Mac app. Native AppKit code supplies the window, menu bar, global shortcut, text-editing menus and persistence. Earlier separate SwiftUI controls are no longer part of the app.
+Current implementation: **1.0.0**. The shared HTML, CSS and JavaScript in `preview/` define the interface in both the browser and the Mac app. Native AppKit code supplies the window, menu bar, global shortcut, text-editing menus and persistence. Earlier separate SwiftUI controls are no longer part of the app.
 
 ## Product principle
 
@@ -16,13 +16,14 @@ Braino aims to reduce the effort of capturing a small task. People already have 
 | Carbon | `#191A17` | Text, icons and scratch line |
 | Canvas | `#F9F8F2` | Lightly warm window background |
 | Surface | `#FFFFFF` | Tasks, weekly day cards and secondary controls |
-| Muted | `#7D7F75` | Supporting text |
+| Muted | `#62645A` | Supporting text and placeholders |
+| Overdue | `#8A3A22` | Overdue label and destructive text |
 | Divider | `#E9E9DF` | Quiet separation |
 | Type | System sans: `-apple-system`, `BlinkMacSystemFont`, `Segoe UI`, sans-serif | Shared browser and desktop stack |
 | Task radius | 14 px | Rounded task surfaces |
 | Spacing | 4, 8, 12, 16, 24 px | Repeated rhythm |
 
-The wordmark is the strongest text. Section headings are compact, approximately 19 px; planning-pill labels are approximately 10.5–11 px. Keep the top area short so tasks are visible when the shortcut opens the window. Avoid serif headings and decorative subtitles inside the app.
+The wordmark is the strongest text. Section headings are compact, approximately 19 px; planning-pill labels are approximately 11 px. No text is smaller than 11 px. Keep the top area short so tasks are visible when the shortcut opens the window. Avoid serif headings and decorative subtitles inside the app.
 
 The supplied transparent pixel brain is the identity. Preserve its silhouette and open spaces; do not replace it with a solid fill. `Assets/BrainoMark.png` is the original source. The Dock and installer icon use a larger brain over a shaded lemon tile; header and menu-bar marks remain transparent. `scripts/BrandAssets.swift` generates these assets.
 
@@ -32,15 +33,17 @@ The input reads “add something” inside a soft dashed container. Return saves
 
 A title is sufficient. Due date and category controls start collapsed; opening them should be a choice, not a required step. Due dates begin unset. Category defaults to none unless a category filter supplies the capture context.
 
-Control–Space shows and focuses the Mac app from the background. Pressing it again while the window is active hides it. Delayed focus callbacks must never reopen a hidden window. In This week, capture focus goes to today's inline field, expanding its day card if needed. The browser shortcut only focuses capture within the page.
+Control–Space shows and focuses the Mac app from the background. Pressing it again while the window is active hides it. Escape closes whatever is open first, then hides the window. Returning by any route other than the shortcut keeps an edit in progress. A category or due date chosen for capture applies to one task only. Delayed focus callbacks must never reopen a hidden window. In This week, capture focus goes to today's inline field, expanding its day card if needed. The browser shortcut only focuses capture within the page.
 
 ## Planning and metadata
 
 - **Today:** tasks planned for today and earlier. Tasks do not silently disappear at midnight.
 - **This week:** Monday–Sunday in local time, with a white collapsible card and inline capture for every day, including empty days. Entering the view initially scrolls Today to the top; earlier days remain above it. Today is not a sticky header.
+- **Later:** a card after Sunday in This week, shown only when tasks are planned beyond this week.
 - **Someday:** tasks without a planned day.
-- **Due date:** separate from planning placement. Setting one does not move the task between views.
-- **Categories:** optional names, with All, Uncategorized and named filters. The custom category menu includes New category…; named categories persist even when empty.
+- **Move to:** in the three-dot panel: Today, Tomorrow, Next week (Monday), Someday or another day. It applies immediately, keeps edits typed in the panel and offers Undo.
+- **Due date:** separate from planning placement. Setting one never changes the plan. Once due, the task also appears in Today with “Due today” or a quiet Overdue label.
+- **Categories:** optional names, with All, Uncategorized and named filters. The custom category menu includes New category…; named categories persist even when empty. Creating one never changes the filter. Edit categories… renames, merges or deletes; tasks are always kept.
 - **Completed:** absent until at least one task is completed. It opens with Past week selected and honors the category filter. Reopen a task using its check.
 
 Completed ranges use local calendar dates: Past day is today; Past week is today plus six previous dates; Past month is today plus 29 previous dates. Custom dates are inclusive. Legacy completions without timestamps appear in All time; do not invent completion dates.
@@ -63,7 +66,7 @@ A small grip before the check appears on hover or focus. Pointer capture support
 
 Order persists in the task array. Cross-day moves change the planning day, not the due date. Category-filtered moves preserve unrelated tasks and metadata. Completed history remains ordered by completion date. Keyboard alternative: focus the grip, then Option–Up/Down within the current list or day.
 
-Delete appears on hover or keyboard focus. Completion, deletion and moving share the latest-action on-screen Undo slot. Move Undo restores the prior order and planning day while preserving later text edits and newly captured tasks.
+Delete appears on hover or keyboard focus. Completion, deletion, moving and category changes share the latest-action on-screen Undo slot. Its label names the action it reverses. Move Undo restores the prior order and planning day while preserving later text edits and newly captured tasks.
 
 ## Motion
 
