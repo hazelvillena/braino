@@ -513,3 +513,16 @@ test('A list that is cut off always fades, including after a panel opens', async
   await page.evaluate(() => (document.querySelector('.tasks').scrollTop = 9999));
   await page.waitForFunction(() => !document.querySelector('.tasks.fades'));
 });
+test('Opening a detail grows the window, or fades the list when it cannot', async (t) => {
+  const page = await open(t, [task('one', '2026-12-27', { bucket: 'Home' }), task('two', '2026-12-27')]);
+  await page.click('.tasks .more');
+  await page.clock.runFor(300);
+  const last = () => page.evaluate(() => sent.filter((m) => m.type === 'layout').at(-1).height);
+  const before = await last();
+  await page.click('[data-field=category]');
+  for (let i = 0; i < 20 && (await last()) === before; i++) {
+    await new Promise((done) => setTimeout(done, 25));
+    await page.clock.runFor(50);
+  }
+  assert.ok((await last()) > before + 20);
+});

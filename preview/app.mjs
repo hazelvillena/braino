@@ -1024,6 +1024,8 @@ function render() {
     resumed.setSelectionRange(...typingIn.range);
   }
   updateFade();
+  rowSizes.disconnect();
+  for (const row of list.children) rowSizes.observe(row);
   reportLayout();
   requestAnimationFrame(() => {
     if (expanded.size) showOpenPanel();
@@ -1034,6 +1036,11 @@ function render() {
 function showOpenPanel() {
   $('.tasks .task-details')?.closest('.task').scrollIntoView({ block: 'nearest' });
 }
+// Rows grow without a redraw when a detail opens or a title wraps.
+const rowSizes = new ResizeObserver(() => {
+  reportLayout();
+  updateFade();
+});
 /** A soft edge shows there is more list below. */
 function updateFade() {
   const list = $('.tasks');
