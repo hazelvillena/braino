@@ -71,3 +71,19 @@ let reversedRows = Array((decodedState["tasks"] as! [[String: Any]]).reversed())
 let reorderedBridge = try DesktopBridge.tasks(reversedRows, existing: store.tasks)
 precondition(reorderedBridge.map(\.id) == Array(store.tasks.map(\.id).reversed()))
 print("Native order preservation check passed.")
+
+precondition(TaskDates.active(TaskItem(title: "Due someday", dueDate: TaskDates.today), view: "Today", day: nil, bucket: "All categories"))
+precondition(!TaskDates.active(TaskItem(title: "Not yet due", dueDate: TaskDates.add(1)), view: "Today", day: nil, bucket: "All categories"))
+print("Due tasks reach Today.")
+
+let suite = "braino.shortcut.tests"
+let defaults = UserDefaults(suiteName: suite)!
+defaults.removePersistentDomain(forName: suite)
+precondition(Shortcut.load(defaults) == .standard && Shortcut.standard.label == "⌃ Space")
+let custom = Shortcut(keyCode: UInt16(kVK_ANSI_B), flags: [.command, .shift], characters: "b")!
+precondition(custom.label == "⇧⌘B")
+custom.save(defaults)
+precondition(Shortcut.load(defaults) == custom)
+precondition(Shortcut(keyCode: UInt16(kVK_ANSI_B), flags: [.shift], characters: "B") == nil)
+defaults.removePersistentDomain(forName: suite)
+print("Shortcut checks passed: default, labels, persistence and refusing Shift alone.")

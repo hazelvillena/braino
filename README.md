@@ -4,38 +4,43 @@
 
 **One shortcut. Start typing.**
 
+<img src="docs/media/braino-app.png" width="410" alt="Braino showing four tasks for Today, one marked Overdue, with an “add something” field below.">
+
 Braino is a compact, local Mac app for small tasks. Press **Control–Space**, write something down, and tuck it away with the same shortcut.
 
 You already have places to keep tasks. Braino focuses on making capture easy to reach, with no account or workspace setup before your first task. Categories, notes and due dates can wait until you need them.
 
 ## Using Braino
 
-- **One shortcut:** Control–Space brings Braino forward and focuses the task field. Press it again while Braino is active to hide it.
-- **Quick capture:** Type in “add something” and press Return. Notes, categories and due dates are optional.
-- **Just enough structure:** Today shows tasks planned for today or earlier. This week groups tasks into collapsible day cards, opening at Today. Someday holds tasks without a planned day.
+- **One shortcut:** Control–Space brings Braino forward and focuses the task field. Press it again, or press Esc, to hide it. Click the shortcut at the bottom of the window to change it.
+- **Quick capture:** Type in “add something” and press Return. Everything else is optional.
+- **Or say it all at once:** End with a day and add a #category: `Call Sam tomorrow #work`, `Report friday` or `Pay rent due jan 5`. A preview shows what Braino understood; choose **Keep as text** if you meant the words literally.
+- **Just enough structure:** Today shows tasks planned for today or earlier. This week groups tasks into collapsible day cards, opening at Today. Someday holds tasks without a planned day. Anything planned after Sunday waits under Later in This week.
+- **Change your mind:** Open the three-dot menu and tap Today, Tomorrow, Next week or Someday, or pick any other day.
 - **Your preferred order:** Hover over a task and drag its grip. A yellow insertion gap shows where it will land, and surrounding tasks slide aside. In This week, you can also drag a task to another day.
-- **Easy editing:** Click a title or expand a note to edit it inline. The three-dot menu opens notes, due date and category controls with Save/Cancel.
+- **Easy editing:** Click a title or expand a note to edit it inline. In the three-dot menu, tap Note, Due date or Category to open just that one. Changes save as you make them.
 - **Done, then out of the way:** Check a task off to move it into Completed. This section stays hidden until you have completed something and defaults to the past week.
-- **A little room for mistakes:** The on-screen Undo button restores your latest completion, deletion or move. Hover over a task to reveal Delete.
+- **Tidy categories:** Choose **Edit categories…** in the category menu to rename or delete one. Its tasks are always kept.
+- **There when you start your Mac:** Turn on **Open Braino at login** in Settings (Cmd+,).
+- **A little room for mistakes:** The on-screen Undo button restores your latest completion, deletion, move or category change. Hover over a task to reveal Delete.
+- **Work from the keyboard:** Arrows move through tasks, Space completes, Return edits, Delete removes and Command–Z undoes.
+- **Light or dark:** Braino follows your Mac’s appearance.
 - **Stay within reach:** Use the pin to keep Braino above other windows. Closing its window leaves the app running in the menu bar; use Quit Braino to exit.
 
-A due date is separate from a task’s planned day. Adding one does not move the task between Today, This week and Someday. In Today, capture adds to today. In the weekly view, add directly under a day to plan it there. Someday capture stays undated.
+A due date is separate from a task’s planned day. Adding one does not change the plan, but the task also appears in Today once it is due, marked Overdue if the date has passed. In Today, capture adds to today. In the weekly view, add directly under a day to plan it there. Someday capture stays undated.
 
-For keyboard reordering, focus a task’s grip and press **Option–↑ / ↓** within its current list or day. If Control–Space is unavailable, use **Show Braino** in the menu bar.
+Press **Cmd+1, 2 or 3** for Today, This week and Someday. For keyboard reordering, focus a task’s grip and press **Option–↑ / ↓** within its current list or day. Control–Space can clash with macOS input switching or autocomplete in code editors. If it does, pick another shortcut in Settings, or use **Show Braino** in the menu bar.
 
 ## Install
 
-Requires an **Apple Silicon Mac with macOS 14 or newer**. The current app version is **0.8.1**.
+Requires an **Apple Silicon Mac with macOS 14 or newer**. The current app version is **1.0.0**.
 
-If you already have a Braino `.dmg` installer:
+1. Download `Braino.dmg` from the [Releases page](https://github.com/hazelvillena/braino/releases). If nothing is listed yet, [build it from source](#build-from-source).
+2. Quit any older copy of Braino, open the installer and drag Braino into Applications.
+3. Open Braino. It asks for one task, then shows you the shortcut. **The first time, macOS will block it**, because Braino is not notarized by Apple yet.
+4. Go to **System Settings → Privacy & Security**, scroll down and choose **Open Anyway** next to Braino.
 
-1. Quit any older copy of Braino.
-2. Open the installer and drag Braino into Applications.
-3. Open Braino from Applications.
-
-Replacing the app keeps your saved tasks. This is a locally signed development build; it is not notarized for public distribution.
-
-The installer is generated locally and is **not included in a source checkout**. To create it from this repository, follow the build instructions below.
+If you would rather not bypass that check, build Braino yourself from the source below. Replacing the app keeps your saved tasks.
 
 ## Your data
 
@@ -93,3 +98,11 @@ The window starts at its minimum width of 410 points and adjusts its height to f
 The original transparent brain artwork is `Assets/BrainoMark.png`. `scripts/BrandAssets.swift` generates the app, menu-bar and header assets. The README animation is a motion illustration rather than a recording of the app.
 
 See [product intent](docs/product.md) for the thinking behind Braino, [the design system](docs/design-system.md) for interface guidance, and [the portfolio handoff](docs/portfolio/README.md) for the current visual kit.
+
+## Contributing
+
+Bug reports and small improvements are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+[MIT](LICENSE)
