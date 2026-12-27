@@ -652,6 +652,7 @@ function renderTabs() {
         view = name;
         day = null;
         resetCaptureOptions();
+        $('.tasks').scrollTop = 0;
         render();
         if (view === 'This week') requestAnimationFrame(() => anchorToday());
         const area = $('.view-content');

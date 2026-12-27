@@ -2392,3 +2392,8 @@ html.desktop .content {
 html.desktop {
   overflow-x: clip;
 }
+
+/* The page itself only scrolls in the shortest windows, and never gives up width for it. */
+html.desktop::-webkit-scrollbar {
+  display: none;
+}

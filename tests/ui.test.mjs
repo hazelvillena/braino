@@ -526,3 +526,12 @@ test('Opening a detail grows the window, or fades the list when it cannot', asyn
   }
   assert.ok((await last()) > before + 20);
 });
+test('Each view opens at the top', async (t) => {
+  const many = Array.from({ length: 30 }, (_, i) => task('t' + i, i % 2 ? '2026-12-27' : null));
+  const page = await open(t, many);
+  const top = () => page.evaluate(() => document.querySelector('.tasks').scrollTop);
+  await page.evaluate(() => (document.querySelector('.tasks').scrollTop = 200));
+  assert.ok((await top()) > 0);
+  await page.click('nav button[data-view="Someday"]');
+  assert.equal(await top(), 0);
+});
