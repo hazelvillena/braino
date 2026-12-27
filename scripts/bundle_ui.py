@@ -8,7 +8,6 @@ out = root / 'Braino.app/Contents/Resources/UI'
 out.mkdir(parents=True, exist_ok=True)
 
 html = (root / 'preview/index.html').read_text()
-html = html.replace('href="/', 'href="./').replace('src="/', 'src="./')
 html = html.replace('<script type="module" src="./app.mjs"></script>', '<script src="./app.bundle.js"></script>')
 (out / 'index.html').write_text(html)
 

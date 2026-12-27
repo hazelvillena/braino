@@ -11,6 +11,10 @@ import {
   captureTask,
   moveTask,
   restoreTaskOrder,
+  laterTasks,
+  dueLabel,
+  planningChoices,
+  replaceCategory,
 } from '../preview/model.mjs';
 const now = new Date('2026-11-06T12:00:00');
 const open = (id, date, bucket = '') => ({ id, title: id, date, bucket, completed: false });
@@ -171,4 +175,51 @@ test('Move undo restores placement and order without erasing later edits or newl
   );
   assert.equal(restored[0].date, '2026-11-06');
   assert.equal(restored[0].notes, 'An edit made later');
+});
+
+test('A task that falls due reaches Today without losing its place elsewhere', () => {
+  const due = { ...open('due', null), dueDate: '2026-11-06' };
+  const planned = { ...open('planned', '2026-11-20'), dueDate: '2026-11-05' };
+  const future = { ...open('future', null), dueDate: '2026-11-07' };
+  const tasks = [due, planned, future];
+  const ids = (view) => activeTasks(tasks, view, null, 'all', now).map((t) => t.id);
+  assert.deepEqual(ids('Today'), ['due', 'planned']);
+  assert.deepEqual(ids('Someday'), ['due', 'future']);
+  assert.equal(dueLabel('2026-11-05', now), 'overdue');
+  assert.equal(dueLabel('2026-11-06', now), 'today');
+  assert.equal(dueLabel(null, now), null);
+});
+test('Move to always offers a day beyond this week, and Later keeps it visible', () => {
+  const sunday = new Date('2026-11-08T12:00:00');
+  const dates = Object.fromEntries(planningChoices(sunday).map((c) => [c.label, c.date]));
+  assert.deepEqual(dates, {
+    Today: '2026-11-08',
+    Tomorrow: '2026-11-09',
+    'Next week': '2026-11-09',
+    Someday: null,
+  });
+  let tasks = [open('stale', '2026-10-01'), open('idea', null), open('far', '2026-12-01')];
+  tasks = moveTask(tasks, 'stale', { date: dates.Tomorrow });
+  assert.deepEqual(
+    laterTasks(tasks, 'all', sunday).map((t) => t.id),
+    ['stale', 'far'],
+  );
+  tasks = moveTask(tasks, 'idea', { date: dates.Today });
+  assert.deepEqual(
+    activeTasks(tasks, 'Today', null, 'all', sunday).map((t) => t.id),
+    ['idea'],
+  );
+});
+test('Categories rename, merge regardless of case, and delete without losing tasks', () => {
+  const tasks = [open('a', null, 'Wrok'), open('b', null, 'Home')];
+  const renamed = replaceCategory(tasks, ['Wrok', 'Home'], 'Wrok', ' Work ');
+  assert.deepEqual(renamed.categories, ['Home', 'Work']);
+  assert.equal(renamed.tasks[0].bucket, 'Work');
+  const merged = replaceCategory(tasks, ['Wrok', 'Home'], 'Wrok', 'home');
+  assert.deepEqual(merged.categories, ['Home']);
+  assert.equal(merged.tasks[0].bucket, 'Home');
+  const removed = replaceCategory(tasks, ['Wrok', 'Home'], 'Wrok', '');
+  assert.deepEqual(removed.categories, ['Home']);
+  assert.equal(removed.tasks.length, 2);
+  assert.equal(removed.tasks[0].bucket, '');
 });

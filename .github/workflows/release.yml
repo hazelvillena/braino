@@ -1,0 +1,19 @@
+name: Release
+# Push a tag such as v1.0.0 to build the installer and prepare a draft release.
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  draft:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag matches the app version
+        run: test "v$(plutil -extract CFBundleShortVersionString raw Info.plist)" = "$GITHUB_REF_NAME"
+      - run: ./scripts/test.sh
+      - run: ./package.sh
+      - run: gh release create "$GITHUB_REF_NAME" dist/Braino.dmg --draft --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

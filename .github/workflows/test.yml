@@ -1,0 +1,38 @@
+name: Test
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  interface:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npx --yes prettier@3 --check preview tests/*.mjs
+      - run: npm install --no-save playwright@1 && npx playwright install --with-deps chromium
+      - run: python3 scripts/bundle_ui.py && python3 tests/bundle.test.py
+      - run: node --test tests/model.test.mjs tests/ui.test.mjs
+  mac:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./scripts/test.sh
+      - run: ./package.sh
+      - name: Launch the built app
+        run: |
+          BRAINO_TEST_DATA_DIR="$RUNNER_TEMP/data" Braino.app/Contents/MacOS/Braino &
+          pid=$!
+          sleep 8
+          kill -0 $pid
+          screencapture -x launch.png || true
+          kill $pid
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Braino
+          path: |
+            dist/Braino.dmg
+            launch.png

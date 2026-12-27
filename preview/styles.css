@@ -4,7 +4,7 @@
   --yellow: #f5d928;
   --paper: #f9f8f2;
   --surface: #fff;
-  --muted: #7d7f75;
+  --muted: #62645a;
   --line: #e9e9df;
   --radius: 14px;
   --font: ui-rounded, 'SF Pro Rounded', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -59,7 +59,7 @@ svg {
   display: flex;
   align-items: center;
   gap: 8px;
-  color: #77796e;
+  color: var(--muted);
   font-size: 11px;
   margin-bottom: 17px;
 }
@@ -128,8 +128,8 @@ svg {
   gap: 5px;
   border-radius: 10px;
   background: transparent;
-  color: #7c7f73;
-  font-size: 10px;
+  color: var(--muted);
+  font-size: 11px;
   padding: 8px;
 }
 .pin svg {
@@ -160,7 +160,7 @@ nav button {
   padding: 9px 13px;
   font-size: 12px;
   font-weight: 550;
-  color: #75786e;
+  color: var(--muted);
   transition: background 160ms;
 }
 nav button svg {
@@ -216,7 +216,7 @@ nav button.active {
   flex: 1;
   padding: 7px 2px;
   gap: 5px;
-  font-size: 10px;
+  font-size: 11px;
   color: var(--muted);
 }
 .days button b {
@@ -240,7 +240,7 @@ nav button.active {
   display: flex;
   align-items: center;
   gap: 4px;
-  color: #7a7d70;
+  color: var(--muted);
 }
 .bucket-filter svg {
   width: 13px;
@@ -249,14 +249,14 @@ nav button.active {
 .bucket-filter select {
   border: 0;
   background: transparent;
-  font-size: 10px;
+  font-size: 11px;
   max-width: 170px;
   color: inherit;
   padding: 3px 0;
 }
 .list-hint {
-  color: #919487;
-  font-size: 10px;
+  color: var(--muted);
+  font-size: 11px;
 }
 .tasks {
   display: flex;
@@ -266,7 +266,7 @@ nav button.active {
   margin-bottom: 12px;
 }
 .group-label {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 650;
   color: var(--muted);
   margin: 7px 1px 1px;
@@ -275,7 +275,7 @@ nav button.active {
 }
 .group-label span {
   font-weight: 400;
-  color: #999c90;
+  color: var(--muted);
 }
 .task {
   background: white;
@@ -351,7 +351,7 @@ nav button.active {
   background: #888c7f;
 }
 .task.completed .title {
-  color: #888c7f;
+  color: var(--muted);
 }
 .task.completed .check,
 .task.finishing .check {
@@ -389,8 +389,8 @@ nav button.active {
   animation: leave 190ms var(--ease) forwards;
 }
 .meta {
-  font-size: 10px;
-  color: #8c9082;
+  font-size: 11px;
+  color: var(--muted);
   margin-top: 5px;
   display: flex;
   gap: 8px;
@@ -398,7 +398,7 @@ nav button.active {
 .note-copy {
   font-size: 11px;
   line-height: 1.5;
-  color: #8c9082;
+  color: var(--muted);
   margin: 5px 0 0;
   white-space: pre-wrap;
 }
@@ -406,7 +406,7 @@ nav button.active {
   margin-top: 0;
   background: none;
   padding: 0 1px;
-  color: #939786;
+  color: var(--muted);
   height: 21px;
   display: grid;
   place-items: center;
@@ -420,7 +420,7 @@ nav button.active {
 .capture-details label {
   display: grid;
   gap: 5px;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 550;
   color: var(--muted);
 }
@@ -449,8 +449,8 @@ nav button.active {
   background: none;
   text-align: left;
   padding: 0;
-  color: #777d66;
-  font-size: 10px;
+  color: var(--muted);
+  font-size: 11px;
   text-decoration: underline;
 }
 .empty {
@@ -487,7 +487,7 @@ nav button.active {
   gap: 7px;
   font-size: 11px;
   font-weight: 600;
-  color: #7d8273;
+  color: var(--muted);
   width: 100%;
   text-align: left;
 }
@@ -502,17 +502,17 @@ nav button.active {
 .completed-count {
   margin-left: auto;
   font-weight: 400;
-  color: #8d9384;
+  color: var(--muted);
 }
 .history-tools {
   display: flex;
   align-items: center;
   margin: 14px 0 10px;
-  font-size: 10px;
+  font-size: 11px;
   color: var(--muted);
 }
 .history-tools select {
-  font-size: 10px;
+  font-size: 11px;
   border: 0;
   background: #eeefe6;
   border-radius: 6px;
@@ -529,7 +529,7 @@ nav button.active {
 }
 .custom-dates label {
   flex: 1;
-  font-size: 10px;
+  font-size: 11px;
   color: var(--muted);
 }
 .custom-dates input {
@@ -596,7 +596,7 @@ nav button.active {
   place-items: center;
   padding: 3px;
   background: none;
-  color: #8b9080;
+  color: var(--muted);
 }
 .capture-options svg {
   width: 17px;
@@ -613,23 +613,23 @@ nav button.active {
 }
 .capture-details span {
   font-weight: 400;
-  color: #9a9e92;
+  color: var(--muted);
 }
 footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  color: #979c8d;
+  color: var(--muted);
   margin-top: 18px;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 400;
   gap: 8px;
 }
 kbd {
-  font: 9px var(--font);
+  font: 11px var(--font);
   white-space: nowrap;
   background: none;
-  color: #a1a696;
+  color: var(--muted);
 }
 .status {
   display: flex;
@@ -648,15 +648,15 @@ kbd {
 }
 .preview-note {
   text-align: center;
-  color: #8d9285;
-  font-size: 10px;
+  color: var(--muted);
+  font-size: 11px;
   line-height: 1.9;
   max-width: 440px;
 }
 .preview-note button {
-  font-size: 10px;
+  font-size: 11px;
   background: none;
-  color: #777f6b;
+  color: var(--muted);
   padding: 0;
   text-decoration: underline;
 }
@@ -730,7 +730,7 @@ body.reduce-motion .task.finishing .check svg {
     padding: 8px 19px 20px;
   }
   .pin {
-    font-size: 9px;
+    font-size: 11px;
   }
   .pin span {
     max-width: 55px;
@@ -740,7 +740,7 @@ body.reduce-motion .task.finishing .check svg {
     padding: 9px 11px;
   }
   .list-hint {
-    font-size: 9px;
+    font-size: 11px;
   }
   .window {
     border-radius: 17px;
@@ -749,7 +749,7 @@ body.reduce-motion .task.finishing .check svg {
     font-size: 29px;
   }
   footer {
-    font-size: 9px;
+    font-size: 11px;
   }
 }
 
@@ -805,8 +805,8 @@ nav button.active {
 }
 .task-details label {
   gap: 6px;
-  color: #878d7d;
-  font-size: 10px;
+  color: var(--muted);
+  font-size: 11px;
 }
 .task-details input,
 .task-details textarea,
@@ -839,15 +839,15 @@ nav button.active {
   margin-top: 0;
 }
 .someday-button {
-  font-size: 10px;
+  font-size: 11px;
   text-decoration: none;
-  color: #8c9280;
+  color: var(--muted);
 }
 .cancel-edit {
   margin-left: auto;
-  color: #8a9080;
+  color: var(--muted);
   background: none;
-  font-size: 10px;
+  font-size: 11px;
   padding: 6px;
 }
 .save-edit {
@@ -885,8 +885,8 @@ nav button.active {
   letter-spacing: -0.2px;
 }
 .week-heading > span {
-  font-size: 10px;
-  color: #9ba08f;
+  font-size: 11px;
+  color: var(--muted);
 }
 .week-day.is-today .week-heading strong {
   background: #f5d92848;
@@ -924,7 +924,7 @@ nav button.active {
 }
 .inline-add > span {
   font-size: 19px;
-  color: #b1b7a4;
+  color: var(--muted);
   width: 18px;
   text-align: center;
   flex-shrink: 0;
@@ -939,7 +939,7 @@ nav button.active {
   min-width: 0;
 }
 .inline-add input::placeholder {
-  color: #a4ab98;
+  color: var(--muted);
 }
 .inline-add:focus-within > span {
   color: #a6950c;
@@ -948,7 +948,7 @@ nav button.active {
   font-size: 12px;
   padding: 4px 7px;
   background: none;
-  color: #a4ab98;
+  color: var(--muted);
   opacity: 0;
   transition: opacity 140ms;
 }
@@ -993,14 +993,14 @@ body.reduce-motion nav.ready .pill-highlight {
   padding: 3px;
 }
 .new-category button {
-  font-size: 10px;
+  font-size: 11px;
   border-radius: 6px;
   padding: 6px 9px;
   background: #e2e8d5;
 }
 .new-category .cancel-category {
   background: transparent;
-  color: #8b927f;
+  color: var(--muted);
 }
 
 /* Shortcut-first density: identity first, then tasks. */
@@ -1033,7 +1033,7 @@ nav {
   gap: 2px;
 }
 nav button {
-  font-size: 10.5px;
+  font-size: 11px;
   padding: 6px 11px;
   gap: 5px;
 }
@@ -1056,7 +1056,7 @@ nav button svg {
   min-width: 23px;
   height: 23px;
   padding: 4px 7px;
-  font-size: 10px;
+  font-size: 11px;
 }
 .list-tools {
   margin-bottom: 7px;
@@ -1079,7 +1079,7 @@ nav button svg {
   height: 18px;
 }
 .note-copy {
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.4;
   margin-top: 3px;
 }
@@ -1108,7 +1108,7 @@ nav button svg {
   height: 18px;
   border-radius: 50%;
   background: transparent;
-  color: #9ca48e;
+  color: var(--muted);
 }
 .capture button:first-child svg {
   width: 16px;
@@ -1123,7 +1123,7 @@ nav button svg {
   line-height: 20px;
 }
 .capture input::placeholder {
-  color: #9ca38f;
+  color: var(--muted);
 }
 .capture-options {
   opacity: 0.5;
@@ -1150,10 +1150,10 @@ nav button svg {
 .when-chip,
 .capture-details select {
   background: #edeee6;
-  color: #808873;
+  color: var(--muted);
   border: 0;
   border-radius: 6px;
-  font-size: 9px;
+  font-size: 11px;
   padding: 5px 7px;
 }
 .when-chip.active {
@@ -1167,7 +1167,7 @@ nav button svg {
   padding: 0;
 }
 .capture-details input[type='date'] {
-  font-size: 9px;
+  font-size: 11px;
   padding: 4px 3px;
   border: 0;
   background: transparent;
@@ -1178,7 +1178,7 @@ nav button svg {
 }
 footer {
   margin-top: 15px;
-  font-size: 9px;
+  font-size: 11px;
 }
 .week-day {
   padding: 9px 0 8px;
@@ -1190,14 +1190,14 @@ footer {
   font-size: 11px;
 }
 .week-heading > span {
-  font-size: 9px;
+  font-size: 11px;
 }
 .inline-add {
   min-height: 23px;
   padding-top: 0;
 }
 .inline-add input {
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 22px;
 }
 .empty {
@@ -1242,12 +1242,12 @@ footer {
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: 9px;
-  color: #7b8470;
+  font-size: 11px;
+  color: var(--muted);
   font-weight: 500;
 }
 .due-option span {
-  color: #a1a893;
+  color: var(--muted);
   font-weight: 400;
 }
 .capture-details .due-option input {
@@ -1275,13 +1275,13 @@ footer {
   padding: 3px 6px;
   background: #ebeee550;
   max-width: 145px;
-  color: #929a86;
+  color: var(--muted);
 }
 .heading .bucket-filter svg {
   display: none;
 }
 .heading .bucket-filter select {
-  font-size: 9px;
+  font-size: 11px;
   max-width: 130px;
   padding: 1px;
   background: transparent;
@@ -1293,8 +1293,8 @@ footer {
   margin-top: 3px;
   padding: 0;
   background: none;
-  font-size: 9px;
-  color: #9aa18e;
+  font-size: 11px;
+  color: var(--muted);
 }
 .note-toggle svg {
   width: 10px;
@@ -1306,9 +1306,9 @@ footer {
 }
 .edit-note {
   background: none;
-  font-size: 9px;
+  font-size: 11px;
   padding: 4px 0 0;
-  color: #8e967f;
+  color: var(--muted);
   text-decoration: underline;
 }
 .note-copy {
@@ -1332,8 +1332,8 @@ footer {
   background: transparent;
   border-radius: 8px;
   padding: 4px 6px;
-  font-size: 9px;
-  color: #929a87;
+  font-size: 11px;
+  color: var(--muted);
 }
 .category-trigger:hover,
 .category-trigger[aria-expanded='true'] {
@@ -1370,7 +1370,7 @@ footer {
   border-radius: 7px;
   background: none;
   font-size: 11px;
-  color: #7d8770;
+  color: var(--muted);
 }
 .category-menu button:hover,
 .category-menu button:focus-visible {
@@ -1398,7 +1398,7 @@ footer {
   height: 21px;
   margin: 0;
   justify-content: center;
-  color: #9da592;
+  color: var(--muted);
 }
 .task-actions .note-toggle svg {
   width: 12px;
@@ -1464,7 +1464,7 @@ footer {
   border-radius: 4px;
   background: transparent;
   font: 11px/1.55 var(--font);
-  color: #8c947f;
+  color: var(--muted);
   overflow: hidden;
 }
 .inline-note:hover {
@@ -1474,7 +1474,7 @@ footer {
   outline: 0;
   background: #f8faf2;
   box-shadow: 0 0 0 3px #f8faf2;
-  color: #68745c;
+  color: var(--muted);
 }
 .capture {
   border: 1px dashed #d9dfcf;
@@ -1564,7 +1564,7 @@ footer {
   display: grid;
   place-items: center;
   background: transparent;
-  color: #a3aa97;
+  color: var(--muted);
   padding: 0;
   opacity: 0;
   pointer-events: none;
@@ -1615,13 +1615,13 @@ footer {
 }
 .day-heading .day-count {
   margin-left: auto;
-  font-size: 9px;
-  color: #a2aa95;
+  font-size: 11px;
+  color: var(--muted);
 }
 .day-heading svg {
   width: 11px;
   height: 11px;
-  color: #9ca58e;
+  color: var(--muted);
   transition: transform 250ms var(--ease);
 }
 .day-heading[aria-expanded='false'] svg {
@@ -1713,7 +1713,7 @@ html.desktop .content {
 html.desktop .status {
   min-height: 24px;
   padding: 0 20px 6px;
-  font-size: 10px;
+  font-size: 11px;
 }
 html.desktop .status:has(span:empty) {
   display: none;
@@ -1735,7 +1735,7 @@ html.desktop .content {
   margin-right: -7px;
   padding: 0;
   background: none;
-  color: #a4ad97;
+  color: var(--muted);
   cursor: grab;
   opacity: 0;
   transition: opacity 140ms;
@@ -1865,4 +1865,128 @@ html.desktop .content {
 }
 .drag-preview {
   transition: none !important;
+}
+
+/* Move to, overdue, later, category editing and settings access */
+.meta .overdue {
+  color: #8a3a22;
+  font-weight: 600;
+}
+.move-to {
+  display: grid;
+  gap: 7px;
+}
+.move-label {
+  font-size: 11px;
+  color: var(--muted);
+}
+.move-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.move-chips button,
+.move-other button {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #f1f3ea;
+}
+.move-chips button:hover:not(:disabled),
+.move-other button:hover:not(:disabled) {
+  background: #e4e9d8;
+}
+.move-chips button[aria-pressed='true'] {
+  background: var(--yellow);
+}
+.move-other {
+  display: flex;
+  align-items: end;
+  gap: 6px;
+}
+.move-other .move-date {
+  flex: 1;
+}
+.move-other button {
+  min-height: 34px;
+}
+.move-other button:disabled,
+.category-manager button:disabled {
+  opacity: 0.45;
+}
+.is-later .day-heading {
+  cursor: default;
+}
+.category-menu button:nth-last-child(2):not([role='menuitemradio']) {
+  border-top: 1px solid #f1f2eb;
+  border-radius: 0 0 7px 7px;
+  margin-top: 4px;
+  padding-top: 10px;
+}
+.category-menu button:nth-last-child(2):not([role='menuitemradio']) + button {
+  border-top: 0;
+  border-radius: 7px;
+  margin-top: 0;
+  padding-top: 7px;
+}
+.category-manager {
+  display: grid;
+  gap: 6px;
+  background: #f0f2e9;
+  padding: 9px;
+  border-radius: 10px;
+  margin: -4px 0 14px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.category-manager[hidden] {
+  display: none;
+}
+.category-manager form {
+  display: flex;
+  gap: 6px;
+}
+.category-manager input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  border-radius: 7px;
+  background: var(--surface);
+  padding: 7px 9px;
+  font-size: 12px;
+}
+.category-manager button {
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 7px;
+  padding: 6px 9px;
+  background: #e2e8d5;
+}
+.category-manager .delete-category {
+  background: none;
+  color: #8a3a22;
+}
+.done-categories {
+  justify-self: end;
+}
+.shortcut {
+  background: none;
+  padding: 3px 5px;
+  margin: -3px -5px;
+  border-radius: 6px;
+}
+.shortcut:hover {
+  background: #19181609;
+}
+.shortcut kbd {
+  color: var(--muted);
+}
+/* Keep the category menu above the footer, and give a short window room to show it. */
+.view-content {
+  position: relative;
+  z-index: 1;
+}
+.view-content:has(.category-menu:not([hidden])) {
+  min-height: 225px;
 }

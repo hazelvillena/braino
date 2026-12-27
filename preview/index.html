@@ -4,8 +4,8 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Braino · One thing at a time</title>
-    <link rel="icon" href="/icon.png" />
-    <link rel="stylesheet" href="/styles.css" />
+    <link rel="icon" href="./icon.png" />
+    <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
     <div class="preview-label"><span class="live-dot"></span> braino / your quiet little task space</div>
@@ -13,7 +13,7 @@
       <div class="chrome" aria-hidden="true"><i></i><i></i><i></i></div>
       <div class="content">
         <header class="brand">
-          <img src="/icon.png" alt="" /><strong>braino</strong
+          <img src="./icon.png" alt="" /><strong>braino</strong
           ><button class="pin" title="Keep on top" aria-label="Keep on top" aria-pressed="false">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="m9 3 6 0-1 6 4 4v2H6v-2l4-4zM12 15v6" />
@@ -42,6 +42,7 @@
             <span class="count">0</span>
           </div>
           <div class="days" aria-label="Days this week" hidden></div>
+          <section class="category-manager" aria-label="Edit categories" hidden></section>
 
           <form class="new-category" hidden>
             <input
@@ -107,7 +108,10 @@
             </div>
           </section>
         </div>
-        <footer><span>Log your to do’s.</span><kbd>⌃ Space</kbd></footer>
+        <footer>
+          <span>Log your to do’s.</span
+          ><button type="button" class="shortcut" title="Settings"><kbd>⌃ Space</kbd></button>
+        </footer>
       </div>
     </main>
     <div class="status" role="status" aria-live="polite"><span></span><button hidden>Undo</button></div>
@@ -115,6 +119,6 @@
       Local design preview · demo tasks stay in this browser.<br /><button id="reset">Reset demo</button
       ><span> · </span><button id="motion" aria-pressed="false">Reduce motion</button>
     </div>
-    <script type="module" src="/app.mjs"></script>
+    <script type="module" src="./app.mjs"></script>
   </body>
 </html>

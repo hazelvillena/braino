@@ -26,21 +26,53 @@ export function normalize(tasks, now = new Date()) {
       dueDate: t.dueDate || null,
     }));
 }
+export const matchesBucket = (task, bucket) =>
+  bucket === 'all' || (bucket === 'none' ? !task.bucket : task.bucket === bucket);
+// A task reaches Today when its planned day arrives or when it falls due, whichever is first.
 export function activeTasks(tasks, view, day, bucket, now = new Date()) {
   const today = dayKey(now),
     week = weekDays(now);
-  return tasks.filter(
-    (t) =>
-      !t.completed &&
-      (bucket === 'all' || (bucket === 'none' ? !t.bucket : t.bucket === bucket)) &&
-      (view === 'Today'
-        ? !!t.date && t.date <= today
-        : view === 'Someday'
-          ? !t.date
-          : day
-            ? t.date === day
-            : t.date >= week[0] && t.date <= week[6]),
-  );
+  return tasks.filter((t) => {
+    if (t.completed || !matchesBucket(t, bucket)) return false;
+    if (view === 'Today') return (!!t.date && t.date <= today) || (!!t.dueDate && t.dueDate <= today);
+    if (view === 'Someday') return !t.date;
+    return day ? t.date === day : t.date >= week[0] && t.date <= week[6];
+  });
+}
+/** Open tasks planned after this week, soonest first. */
+export function laterTasks(tasks, bucket, now = new Date()) {
+  const sunday = weekDays(now)[6];
+  return tasks
+    .filter((t) => !t.completed && t.date > sunday && matchesBucket(t, bucket))
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
+export function dueLabel(dueDate, now = new Date()) {
+  const today = dayKey(now);
+  return !dueDate ? null : dueDate < today ? 'overdue' : dueDate === today ? 'today' : 'upcoming';
+}
+/** Quick destinations offered by “Move to”. */
+export function planningChoices(now = new Date()) {
+  const today = dayKey(now);
+  return [
+    { label: 'Today', date: today },
+    { label: 'Tomorrow', date: addDays(today, 1) },
+    { label: 'Next week', date: addDays(weekDays(now)[0], 7) },
+    { label: 'Someday', date: null },
+  ];
+}
+export function findCategory(categories, name) {
+  const wanted = name.trim().toLocaleLowerCase();
+  return categories.find((c) => c.toLocaleLowerCase() === wanted);
+}
+/** Rename a category, or remove it by passing an empty name. Tasks are always kept. */
+export function replaceCategory(tasks, categories, from, to) {
+  const others = categories.filter((c) => c !== from);
+  const name = to.trim() ? findCategory(others, to) || to.trim() : '';
+  return {
+    name,
+    categories: name && !others.includes(name) ? [...others, name] : others,
+    tasks: tasks.map((t) => (t.bucket === from ? { ...t, bucket: name } : t)),
+  };
 }
 export function completedTasks(tasks, range, start, end, bucket, now = new Date()) {
   const today = dayKey(now),

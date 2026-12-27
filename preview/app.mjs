@@ -10,7 +10,12 @@ import {
   captureTask,
   moveTask,
   restoreTaskOrder,
-} from '/model.mjs';
+  laterTasks,
+  dueLabel,
+  planningChoices,
+  findCategory,
+  replaceCategory,
+} from './model.mjs';
 const $ = (s) => document.querySelector(s),
   key = 'braino-preview-v2';
 const icons = {
@@ -83,6 +88,7 @@ if (nativeData) {
 }
 let draggedTaskId = null,
   pointerReorder = null;
+let renderedDay = null;
 let view = 'Today',
   day = null,
   bucket = 'all',
@@ -100,15 +106,16 @@ const editDrafts = new Map(),
   inlineDrafts = new Map(),
   notesOpen = new Set(),
   collapsedDays = new Set();
+const defaultBucket = () => (bucket === 'all' || bucket === 'none' ? '' : bucket);
 const reduce = () =>
   matchMedia('(prefers-reduced-motion: reduce)').matches || document.body.classList.contains('reduce-motion');
 const save = () => {
   if (nativeData) {
     if (nativeData.readOnly) {
-      announce('Tasks could not be loaded. Reopen Braino before editing.');
+      announce('Tasks could not be loaded. Reopen Braino before editing.', { sticky: true });
       return;
     }
-    window.webkit.messageHandlers.braino.postMessage({ type: 'save', tasks });
+    postNative({ type: 'save', tasks });
     return;
   }
   try {
@@ -117,9 +124,37 @@ const save = () => {
     announce('Storage unavailable. Changes last for this visit.');
   }
 };
-const announce = (text) => {
+let announceTimer;
+// Messages clear themselves; problems stay until something replaces them.
+const announce = (text, { sticky = false } = {}) => {
+  clearTimeout(announceTimer);
   $('.status span').textContent = text;
+  if (!sticky) announceTimer = setTimeout(() => ($('.status span').textContent = ''), 6000);
 };
+const undoLabels = {
+  complete: 'Undo complete',
+  delete: 'Undo delete',
+  move: 'Undo move',
+  category: 'Undo category change',
+};
+function setUndo(action) {
+  lastUndo = action;
+  const button = $('.status button');
+  button.hidden = !action;
+  button.textContent = action ? undoLabels[action.kind] : 'Undo';
+}
+const postNative = (message) => window.webkit.messageHandlers.braino.postMessage(message);
+const allCategories = () =>
+  [...new Set([...customCategories, ...tasks.map((t) => t.bucket).filter(Boolean)])].sort();
+function saveCategories() {
+  if (nativeData) {
+    if (!nativeData.readOnly) postNative({ type: 'categories', categories: customCategories });
+    return;
+  }
+  try {
+    localStorage.setItem('braino-preview-categories', JSON.stringify(customCategories));
+  } catch {}
+}
 const formatDate = (key, options = { weekday: 'long', month: 'short', day: 'numeric' }) =>
   new Intl.DateTimeFormat(undefined, options).format(parseDay(key));
 function option(value, label) {
@@ -129,15 +164,14 @@ function option(value, label) {
   return o;
 }
 function refreshBuckets() {
-  const categories = [
-    ...new Set([...customCategories, ...tasks.map((t) => t.bucket).filter(Boolean)]),
-  ].sort();
+  const categories = allCategories();
   const filter = $('#bucket-filter');
   filter.replaceChildren(
     option('all', 'All'),
     option('none', 'Uncategorized'),
     ...categories.map((c) => option(c, c)),
     option('__new__', '＋ New category…'),
+    option('__edit__', 'Edit categories…'),
   );
   if (bucket !== 'all' && bucket !== 'none' && !categories.includes(bucket)) bucket = 'all';
   filter.value = bucket;
@@ -158,13 +192,13 @@ function complete(task) {
   }
   const finish = () => {
     pending.delete(task.id);
-    if (!tasks.includes(task)) return;
+    task = tasks.find((t) => t.id === task.id);
+    if (!task) return;
     task.completed = true;
     task.completedAt = new Date().toISOString();
     save();
-    lastUndo = { kind: 'complete', id: task.id };
+    setUndo({ kind: 'complete', id: task.id });
     render();
-    $('.status button').hidden = false;
     announce('A little lighter. Task completed.');
     $('.tasks .check, #new-task')?.focus({ preventScroll: true });
   };
@@ -303,7 +337,11 @@ function row(task, history = false) {
     };
   }
   const meta = [];
-  if (task.dueDate) meta.push('Due ' + formatDate(task.dueDate, { month: 'short', day: 'numeric' }));
+  const shortDate = { month: 'short', day: 'numeric' };
+  const due = history ? null : dueLabel(task.dueDate);
+  if (task.dueDate) meta.push(due === 'today' ? 'Due today' : 'Due ' + formatDate(task.dueDate, shortDate));
+  if (!history && view === 'This week' && task.date > weekDays()[6])
+    meta.unshift(formatDate(task.date, { weekday: 'short', ...shortDate }));
   if (task.bucket) meta.push(task.bucket);
   if (history)
     meta.push(
@@ -315,6 +353,12 @@ function row(task, history = false) {
     const m = document.createElement('div');
     m.className = 'meta';
     m.textContent = meta.join(' · ');
+    if (due === 'overdue') {
+      const flag = document.createElement('span');
+      flag.className = 'overdue';
+      flag.textContent = 'Overdue';
+      m.prepend(flag);
+    }
     body.append(m);
   }
   if (expanded.has(task.id)) {
@@ -367,20 +411,24 @@ function row(task, history = false) {
       expanded.delete(task.id);
       render();
     };
+    const applyDraft = () => {
+      const bucketName = draft.bucket.trim();
+      Object.assign(task, {
+        notes: draft.notes,
+        dueDate: draft.dueDate || null,
+        bucket: findCategory(allCategories(), bucketName) || bucketName,
+      });
+      editDrafts.delete(task.id);
+      expanded.delete(task.id);
+    };
     const submit = document.createElement('button');
     submit.className = 'save-edit';
     submit.type = 'submit';
     submit.textContent = 'Save';
     detail.onsubmit = (e) => {
       e.preventDefault();
-      Object.assign(task, {
-        notes: draft.notes,
-        dueDate: draft.dueDate || null,
-        bucket: draft.bucket.trim(),
-      });
+      applyDraft();
       save();
-      editDrafts.delete(task.id);
-      expanded.delete(task.id);
       render();
       announce('Changes saved.');
     };
@@ -395,6 +443,7 @@ function row(task, history = false) {
       }
     };
     actions.append(someday, cancel, submit);
+    if (!history) detail.append(moveControl(task, applyDraft));
     detail.append(labelled('Notes', note), grid, actions);
     body.append(detail);
   }
@@ -425,6 +474,60 @@ function row(task, history = false) {
   }
   item.append(check, body, controls);
   return item;
+}
+/** Move a task to another day. Any edits already typed in the open panel are kept. */
+function moveControl(task, applyDraft) {
+  const group = document.createElement('div');
+  group.className = 'move-to';
+  group.setAttribute('role', 'group');
+  group.setAttribute('aria-label', 'Move ' + task.title + ' to');
+  const label = document.createElement('span');
+  label.className = 'move-label';
+  label.textContent = 'Move to';
+  const chips = document.createElement('div');
+  chips.className = 'move-chips';
+  const go = (date, name) => {
+    applyDraft();
+    if (date) collapsedDays.delete(date);
+    finishMove(task.id, { date }, { message: 'Moved to ' + name + '.' });
+    focusCapture();
+  };
+  for (const { label: name, date } of planningChoices()) {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.textContent = name;
+    chip.disabled = (task.date || null) === date;
+    chip.setAttribute('aria-pressed', chip.disabled);
+    if (date) chip.title = formatDate(date);
+    chip.onclick = () => go(date, name);
+    chips.append(chip);
+  }
+  // Typing a date fires a change per segment, so moving waits for the button.
+  const other = document.createElement('label');
+  other.className = 'move-date';
+  const input = document.createElement('input');
+  input.type = 'date';
+  input.value = task.date || '';
+  input.min = '2000-01-01';
+  input.setAttribute('aria-label', 'Another day');
+  const confirm = document.createElement('button');
+  confirm.type = 'button';
+  confirm.textContent = 'Move';
+  confirm.disabled = true;
+  const valid = () => input.value && input.validity.valid && input.value !== task.date;
+  input.oninput = () => (confirm.disabled = !valid());
+  input.onkeydown = (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    if (valid()) confirm.click();
+  };
+  confirm.onclick = () => go(input.value, formatDate(input.value));
+  other.append(document.createTextNode('Another day'), input);
+  const row = document.createElement('div');
+  row.className = 'move-other';
+  row.append(other, confirm);
+  group.append(label, chips, row);
+  return group;
 }
 function groupLabel(text, secondary) {
   const el = document.createElement('div');
@@ -466,8 +569,7 @@ function renderTabs() {
         const oldHeight = $('.view-content').getBoundingClientRect().height;
         view = name;
         day = null;
-        $('.capture-details').hidden = true;
-        $('.capture-options').setAttribute('aria-expanded', 'false');
+        resetCaptureOptions();
         render();
         if (view === 'This week') requestAnimationFrame(() => anchorToday());
         if (!reduce()) {
@@ -574,7 +676,33 @@ function weeklyDay(date, entries) {
   inner.append(form);
   return section;
 }
+/** Tasks planned beyond Sunday, so nothing moved to next week goes missing. */
+function laterCard(entries) {
+  const section = document.createElement('section');
+  section.className = 'week-day is-later';
+  section.setAttribute('aria-label', 'Later');
+  const header = document.createElement('div');
+  header.className = 'week-heading day-heading';
+  header.dataset.day = 'later';
+  const name = document.createElement('strong');
+  name.textContent = 'Later';
+  const hint = document.createElement('span');
+  hint.textContent = 'After Sunday';
+  const count = document.createElement('span');
+  count.className = 'day-count';
+  count.textContent = entries.length;
+  header.append(name, hint, count);
+  const panel = document.createElement('div');
+  panel.className = 'day-panel open';
+  const inner = document.createElement('div');
+  inner.className = 'day-inner';
+  for (const task of entries) inner.append(row(task));
+  panel.append(inner);
+  section.append(header, panel);
+  return section;
+}
 function render() {
+  renderedDay = dayKey();
   if (pointerReorder) endPointerReorder(false);
   refreshBuckets();
   renderTabs();
@@ -594,12 +722,14 @@ function render() {
           shown.filter((t) => t.date === date),
         ),
       );
+    const later = laterTasks(tasks, bucket);
+    if (later.length) list.append(laterCard(later));
   } else for (const t of shown) list.append(row(t));
   if (!shown.length && view !== 'This week') {
     const empty = document.createElement('div');
     empty.className = 'empty';
     const img = document.createElement('img');
-    img.src = '/icon.png';
+    img.src = './icon.png';
     img.alt = '';
     const h = document.createElement('h2');
     h.textContent = view === 'Today' ? 'A little breathing room.' : 'Let an idea land here.';
@@ -653,9 +783,7 @@ $('.capture').onsubmit = (e) => {
     }),
   );
   $('#new-task').value = '';
-  $('#new-date').value = '';
-  $('.capture-details').hidden = true;
-  $('.capture-options').setAttribute('aria-expanded', 'false');
+  resetCaptureOptions();
   save();
   render();
   $('#new-task').focus();
@@ -673,8 +801,13 @@ $('#bucket-filter').onchange = (e) => {
     $('.new-category input').focus();
     return;
   }
+  if (e.target.value === '__edit__') {
+    $('#bucket-filter').value = bucket;
+    openCategoryManager();
+    return;
+  }
   bucket = e.target.value;
-  $('#new-bucket').value = bucket === 'all' || bucket === 'none' ? '' : bucket;
+  resetCaptureOptions();
   render();
 };
 $('.disclosure').onclick = () => {
@@ -693,18 +826,24 @@ $('.pin').onclick = () => {
   const on = $('.pin').classList.toggle('active');
   $('.pin').setAttribute('aria-pressed', on);
   if (nativeData) {
-    window.webkit.messageHandlers.braino.postMessage({ type: 'pin', enabled: on });
+    postNative({ type: 'pin', enabled: on });
     return;
   }
   announce('Keep on top pins Braino above other windows in the Mac app. This is a browser preview.');
 };
 $('.status button').onclick = () => {
   if (!lastUndo) return;
+  const undone = lastUndo.kind;
   if (lastUndo.kind === 'delete') {
     if (!tasks.some((t) => t.id === lastUndo.task.id))
       tasks.splice(Math.min(lastUndo.index, tasks.length), 0, lastUndo.task);
   } else if (lastUndo.kind === 'move') {
     tasks = restoreTaskOrder(tasks, lastUndo.order, lastUndo.id, lastUndo.date);
+  } else if (undone === 'category') {
+    const { ids, from, to, categories } = lastUndo;
+    for (const t of tasks) if (ids.has(t.id) && t.bucket === to) t.bucket = from;
+    customCategories = categories;
+    saveCategories();
   } else {
     const task = tasks.find((t) => t.id === lastUndo.id);
     if (task) {
@@ -714,18 +853,17 @@ $('.status button').onclick = () => {
   }
   save();
   render();
-  announce('Task restored.');
-  lastUndo = null;
-  $('.status button').hidden = true;
+  setUndo(null);
+  announce(undone === 'category' ? 'Category restored.' : 'Task restored.');
+  $('.category-manager').hidden = true;
 };
 $('#reset').onclick = () => {
   for (const id of pending.values()) clearTimeout(id);
   pending.clear();
   tasks = demo();
-  lastUndo = null;
+  setUndo(null);
   expanded.clear();
   bucket = 'all';
-  $('.status button').hidden = true;
   save();
   render();
   announce('Demo reset.');
@@ -736,7 +874,7 @@ $('#motion').onclick = () => {
   $('#motion').textContent = on ? 'Motion reduced' : 'Reduce motion';
 };
 document.addEventListener('keydown', (e) => {
-  if (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && e.code === 'Space') {
+  if (!nativeData && e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && e.code === 'Space') {
     e.preventDefault();
     focusCapture();
   }
@@ -750,31 +888,23 @@ $('.new-category').onsubmit = (e) => {
   const input = $('.new-category input'),
     name = input.value.trim();
   if (!name) return;
-  const existing = [...customCategories, ...tasks.map((t) => t.bucket)].find(
-    (c) => c && c.toLocaleLowerCase() === name.toLocaleLowerCase(),
-  );
-  bucket = existing || name;
-  if (!existing) customCategories.push(name);
-  if (nativeData) {
-    window.webkit.messageHandlers.braino.postMessage({ type: 'categories', categories: customCategories });
-  } else {
-    try {
-      localStorage.setItem('braino-preview-categories', JSON.stringify(customCategories));
-    } catch {}
-  }
-  $('#new-bucket').value = bucket;
+  const existing = findCategory(allCategories(), name);
+  if (!existing) customCategories = [...customCategories, name];
+  saveCategories();
   input.value = '';
   $('.new-category').hidden = true;
   render();
-  announce('Category ready. New tasks will go into ' + bucket + '.');
+  announce(existing ? `“${existing}” already exists.` : `“${name}” is ready to use on any task.`);
+  $('.category-trigger').focus();
 };
 $('.cancel-category').onclick = () => {
   $('.new-category').hidden = true;
   $('.new-category input').value = '';
-  $('#bucket-filter').focus();
+  $('.category-trigger').focus();
 };
 $('.new-category input').onkeydown = (e) => {
   if (e.key === 'Escape') {
+    e.preventDefault();
     $('.cancel-category').click();
   }
 };
@@ -782,6 +912,78 @@ $('.new-category input').onkeydown = (e) => {
 $('#capture-category').onchange = (e) => {
   $('#new-bucket').value = e.target.value;
 };
+
+function resetCaptureOptions() {
+  $('#new-date').value = '';
+  $('#new-bucket').value = $('#capture-category').value = defaultBucket();
+  $('.capture-details').hidden = true;
+  $('.capture-options').setAttribute('aria-expanded', 'false');
+}
+function openCategoryManager() {
+  const manager = $('.category-manager');
+  manager.hidden = false;
+  renderCategoryManager();
+  manager.querySelector('input')?.focus();
+}
+function changeCategory(from, to) {
+  const ids = new Set(tasks.filter((t) => t.bucket === from).map((t) => t.id));
+  const previous = customCategories;
+  const result = replaceCategory(tasks, allCategories(), from, to);
+  tasks = result.tasks;
+  customCategories = result.categories;
+  if (bucket === from) bucket = result.name || 'all';
+  if ($('#new-bucket').value === from) $('#new-bucket').value = result.name;
+  for (const draft of editDrafts.values()) if (draft.bucket === from) draft.bucket = result.name;
+  setUndo({ kind: 'category', ids, from, to: result.name, categories: previous });
+  saveCategories();
+  save();
+  render();
+  renderCategoryManager();
+  announce(result.name ? `Renamed to “${result.name}”.` : `“${from}” deleted. Its tasks are kept.`);
+}
+function renderCategoryManager() {
+  const manager = $('.category-manager');
+  const close = () => {
+    manager.hidden = true;
+    $('.category-trigger').focus();
+  };
+  const rows = allCategories().map((name) => {
+    const form = document.createElement('form');
+    const input = document.createElement('input');
+    input.value = name;
+    input.maxLength = 40;
+    input.setAttribute('aria-label', 'Rename ' + name);
+    const rename = document.createElement('button');
+    rename.type = 'submit';
+    rename.textContent = 'Rename';
+    rename.disabled = true;
+    input.oninput = () => (rename.disabled = !input.value.trim() || input.value.trim() === name);
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      if (!rename.disabled) changeCategory(name, input.value);
+    };
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'delete-category';
+    remove.textContent = 'Delete';
+    remove.setAttribute('aria-label', 'Delete category ' + name);
+    remove.onclick = () => changeCategory(name, '');
+    form.append(input, rename, remove);
+    return form;
+  });
+  const done = document.createElement('button');
+  done.type = 'button';
+  done.className = 'done-categories';
+  done.textContent = 'Done';
+  done.onclick = close;
+  manager.replaceChildren(...rows, done);
+  manager.onkeydown = (e) => {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    close();
+  };
+  if (!rows.length) manager.hidden = true;
+}
 
 function closeCategories() {
   const menu = $('.category-menu');
@@ -798,12 +1000,13 @@ function renderCategoryMenu(categories) {
     ['none', 'Uncategorized'],
     ...categories.map((c) => [c, c]),
     ['__new__', '＋ New category…'],
+    ...(categories.length ? [['__edit__', 'Edit categories…']] : []),
   ]) {
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = label;
-    button.setAttribute('role', value === '__new__' ? 'menuitem' : 'menuitemradio');
-    if (value !== '__new__') button.setAttribute('aria-checked', bucket === value);
+    button.setAttribute('role', value.startsWith('__') ? 'menuitem' : 'menuitemradio');
+    if (!value.startsWith('__')) button.setAttribute('aria-checked', bucket === value);
     button.onclick = () => {
       closeCategories();
       $('#bucket-filter').value = value;
@@ -821,6 +1024,7 @@ $('.category-trigger').onclick = () => {
 $('.category-menu').onkeydown = (e) => {
   const items = [...$('.category-menu').querySelectorAll('button')];
   if (e.key === 'Escape') {
+    e.preventDefault();
     closeCategories();
     $('.category-trigger').focus();
   }
@@ -833,9 +1037,28 @@ $('.category-menu').onkeydown = (e) => {
 document.addEventListener('click', (e) => {
   if (!e.target.closest('.bucket-filter')) closeCategories();
 });
+// Braino can stay open for days, so catch up whenever the calendar date changes.
+function refreshDay() {
+  if (renderedDay === dayKey() || pointerReorder || pending.size) return;
+  if ($('#to').value === renderedDay) $('#to').value = dayKey();
+  render();
+  if (view === 'This week') requestAnimationFrame(anchorToday);
+}
+const isEditing = () => {
+  const active = document.activeElement;
+  if (active === $('#new-task') || (active?.matches('.inline-add input') && !active.value)) return false;
+  return !!active?.closest('input, textarea, select, form');
+};
+setInterval(() => {
+  if (isEditing()) return;
+  const typing = document.activeElement?.matches('.inline-add input');
+  refreshDay();
+  if (typing) focusCapture();
+}, 30000);
 function focusCapture() {
-  $('.capture-details').hidden = true;
-  $('.capture-options').setAttribute('aria-expanded', 'false');
+  refreshDay();
+  // Keep details open when something has been chosen, so it is never applied unseen.
+  if (!$('#new-date').value && $('#new-bucket').value === defaultBucket()) resetCaptureOptions();
   if (view === 'This week' && collapsedDays.has(dayKey()))
     document.querySelector(`.day-heading[data-day="${dayKey()}"]`)?.click();
   const input =
@@ -844,7 +1067,10 @@ function focusCapture() {
       : $('#new-task');
   input?.focus({ preventScroll: view !== 'This week' });
 }
-window.addEventListener('focus', focusCapture);
+// Returning to Braino keeps an edit in progress. The shortcut always goes to capture.
+window.addEventListener('focus', () => {
+  if (!isEditing()) focusCapture();
+});
 requestAnimationFrame(focusCapture);
 
 function deleteTask(task) {
@@ -854,12 +1080,11 @@ function deleteTask(task) {
     clearTimeout(pending.get(task.id));
     pending.delete(task.id);
   }
-  lastUndo = { kind: 'delete', task: structuredClone(task), index };
+  setUndo({ kind: 'delete', task: structuredClone(task), index });
   tasks.splice(index, 1);
   save();
   render();
-  $('.status button').hidden = false;
-  announce('Task deleted. Undo to restore.');
+  announce('Task deleted.');
 }
 
 function layoutWeekTail() {
@@ -881,14 +1106,18 @@ function anchorToday() {
 }
 
 window.brainoFocusCapture = focusCapture;
-window.brainoSaveFailed = (message) => {
-  announce(message);
+window.brainoSaveFailed = (message) => announce(message, { sticky: true });
+window.brainoSetShortcut = (label) => ($('.shortcut kbd').textContent = label);
+if (nativeData?.shortcut) window.brainoSetShortcut(nativeData.shortcut);
+$('.shortcut').onclick = () => {
+  if (nativeData) postNative({ type: 'settings' });
+  else announce('In the Mac app, this opens settings for the shortcut and launch at login.');
 };
 if (nativeData) {
   $('.pin').classList.toggle('active', !!nativeData.floating);
   $('.pin').setAttribute('aria-pressed', !!nativeData.floating);
-  window.webkit.messageHandlers.braino.postMessage({ type: 'ready' });
-  if (nativeData.error) announce(nativeData.error);
+  postNative({ type: 'ready' });
+  if (nativeData.error) announce(nativeData.error, { sticky: true });
 }
 
 if (nativeData) {
@@ -900,7 +1129,7 @@ if (nativeData) {
       queued = false;
       const height =
         $('.window').getBoundingClientRect().height + $('.status').getBoundingClientRect().height;
-      window.webkit.messageHandlers.braino.postMessage({ type: 'layout', height });
+      postNative({ type: 'layout', height });
     });
   };
   new ResizeObserver(reportLayout).observe($('.window'));
@@ -920,13 +1149,12 @@ function finishMove(id, options, animation = {}) {
   if (result === tasks) return;
   const before = animation.before || captureDragLayout();
   tasks = result;
-  lastUndo = previous;
+  setUndo(previous);
   save();
   render();
   animateDragLayout(before, animation.from ? id : null);
   settleDraggedTask(id, animation.from);
-  $('.status button').hidden = false;
-  announce('Task moved.');
+  announce(animation.message || 'Task moved.');
   clearDropMarks();
 }
 function autoScrollDrag(y) {
@@ -1046,7 +1274,7 @@ function pointerDestination(x, y, id) {
     day = null,
     date;
   if (view === 'This week') {
-    day = [...list.querySelectorAll('.week-day')].find((node) =>
+    day = [...list.querySelectorAll('.week-day:not(.is-later)')].find((node) =>
       pointInside(node.getBoundingClientRect(), x, y),
     );
     if (!day) return null;
@@ -1199,4 +1427,12 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     endPointerReorder(false);
   }
+});
+// Escape backs out one step at a time: anything open first, then the window itself.
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
+  if (!$('.capture-details').hidden) {
+    resetCaptureOptions();
+    $('#new-task').focus();
+  } else if (nativeData) postNative({ type: 'hide' });
 });

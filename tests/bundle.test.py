@@ -10,6 +10,7 @@ assert 'src="/' not in html and 'href="/' not in html
 script=(bundle/'app.bundle.js').read_text()
 source=re.sub(r'^import\s*\{.*?\}\s*from\s*[^;]+;\n','',(root/'preview/app.mjs').read_text(),count=1,flags=re.S)
 assert source in script, 'Desktop behavior drifted from preview'
+assert "'/icon.png" not in script, 'Absolute asset paths break in the Mac app'
 assert script.startswith('(()=>{')
 assert (bundle/'icon.png').read_bytes()==(root/'Assets/BrainoGlyph.png').read_bytes()
 print('Shared UI parity checks passed: exact CSS/behavior, offline asset paths and glyph.')
