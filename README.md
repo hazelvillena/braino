@@ -13,11 +13,12 @@ You already have places to keep tasks. Braino focuses on making capture easy to 
 ## Using Braino
 
 - **One shortcut:** Control–Space brings Braino forward and focuses the task field. Press it again, or press Esc, to hide it. Click the shortcut at the bottom of the window to change it.
-- **Quick capture:** Type in “add something” and press Return. Notes, categories and due dates are optional.
+- **Quick capture:** Type in “add something” and press Return. Everything else is optional.
+- **Or say it all at once:** End with a day and add a #category: `Call Sam tomorrow #work`, `Report friday` or `Pay rent due jan 5`. A preview shows what Braino understood; choose **Keep as text** if you meant the words literally.
 - **Just enough structure:** Today shows tasks planned for today or earlier. This week groups tasks into collapsible day cards, opening at Today. Someday holds tasks without a planned day. Anything planned after Sunday waits under Later in This week.
-- **Change your mind:** Open the three-dot menu and use **Move to** for Today, Tomorrow, Next week, Someday or any other day.
+- **Change your mind:** Open the three-dot menu and tap Today, Tomorrow, Next week or Someday, or pick any other day.
 - **Your preferred order:** Hover over a task and drag its grip. A yellow insertion gap shows where it will land, and surrounding tasks slide aside. In This week, you can also drag a task to another day.
-- **Easy editing:** Click a title or expand a note to edit it inline. The three-dot menu opens notes, due date and category controls with Save/Cancel.
+- **Easy editing:** Click a title or expand a note to edit it inline. In the three-dot menu, tap Note, Due date or Category to open just that one. Changes save as you make them.
 - **Done, then out of the way:** Check a task off to move it into Completed. This section stays hidden until you have completed something and defaults to the past week.
 - **Tidy categories:** Choose **Edit categories…** in the category menu to rename or delete one. Its tasks are always kept.
 - **There when you start your Mac:** Turn on **Open Braino at login** in Settings (Cmd+,).
@@ -26,7 +27,7 @@ You already have places to keep tasks. Braino focuses on making capture easy to 
 
 A due date is separate from a task’s planned day. Adding one does not change the plan, but the task also appears in Today once it is due, marked Overdue if the date has passed. In Today, capture adds to today. In the weekly view, add directly under a day to plan it there. Someday capture stays undated.
 
-For keyboard reordering, focus a task’s grip and press **Option–↑ / ↓** within its current list or day. Control–Space can clash with macOS input switching or autocomplete in code editors. If it does, pick another shortcut in Settings, or use **Show Braino** in the menu bar.
+Press **Cmd+1, 2 or 3** for Today, This week and Someday. For keyboard reordering, focus a task’s grip and press **Option–↑ / ↓** within its current list or day. Control–Space can clash with macOS input switching or autocomplete in code editors. If it does, pick another shortcut in Settings, or use **Show Braino** in the menu bar.
 
 ## Install
 

@@ -15,6 +15,7 @@ import {
   planningChoices,
   findCategory,
   replaceCategory,
+  parseCapture,
 } from './model.mjs';
 const $ = (s) => document.querySelector(s),
   key = 'braino-preview-v2';
@@ -102,7 +103,7 @@ if (!nativeData) {
     if (!Array.isArray(customCategories)) customCategories = [];
   } catch {}
 }
-const editDrafts = new Map(),
+const openField = new Map(),
   inlineDrafts = new Map(),
   notesOpen = new Set(),
   collapsedDays = new Set();
@@ -146,6 +147,14 @@ function setUndo(action) {
 const postNative = (message) => window.webkit.messageHandlers.braino.postMessage(message);
 const allCategories = () =>
   [...new Set([...customCategories, ...tasks.map((t) => t.bucket).filter(Boolean)])].sort();
+/** Returns the existing spelling when the category is already known. */
+function addCategory(name) {
+  const existing = findCategory(allCategories(), name);
+  if (existing) return existing;
+  customCategories = [...customCategories, name];
+  saveCategories();
+  return name;
+}
 function saveCategories() {
   if (nativeData) {
     if (!nativeData.readOnly) postNative({ type: 'categories', categories: customCategories });
@@ -166,6 +175,7 @@ function option(value, label) {
 function refreshBuckets() {
   const categories = allCategories();
   const filter = $('#bucket-filter');
+  $('.bucket-filter').hidden = !categories.length;
   filter.replaceChildren(
     option('all', 'All'),
     option('none', 'Uncategorized'),
@@ -175,7 +185,6 @@ function refreshBuckets() {
   );
   if (bucket !== 'all' && bucket !== 'none' && !categories.includes(bucket)) bucket = 'all';
   filter.value = bucket;
-  $('#categories').replaceChildren(...categories.map((c) => option(c, c)));
   const captureCategory = $('#capture-category');
   captureCategory.replaceChildren(option('', 'No category'), ...categories.map((c) => option(c, c)));
   captureCategory.value = $('#new-bucket').value;
@@ -211,11 +220,6 @@ function complete(task) {
   row?.querySelector('.check')?.setAttribute('disabled', '');
   pending.set(task.id, setTimeout(finish, 480));
   setTimeout(() => document.querySelector(`[data-id="${task.id}"]`)?.classList.add('leaving'), 340);
-}
-function labelled(label, control) {
-  const el = document.createElement('label');
-  el.append(document.createTextNode(label), control);
-  return el;
 }
 function row(task, history = false) {
   const item = document.createElement('article');
@@ -336,125 +340,21 @@ function row(task, history = false) {
       inner.inert = !open;
     };
   }
-  const meta = [];
-  const shortDate = { month: 'short', day: 'numeric' };
-  const due = history ? null : dueLabel(task.dueDate);
-  if (task.dueDate) meta.push(due === 'today' ? 'Due today' : 'Due ' + formatDate(task.dueDate, shortDate));
-  if (!history && view === 'This week' && task.date > weekDays()[6])
-    meta.unshift(formatDate(task.date, { weekday: 'short', ...shortDate }));
-  if (task.bucket) meta.push(task.bucket);
-  if (history)
-    meta.push(
-      task.completedAt
-        ? formatDate(dayKey(task.completedAt), { month: 'short', day: 'numeric' })
-        : 'Completion date unavailable',
-    );
-  if (meta.length) {
-    const m = document.createElement('div');
-    m.className = 'meta';
-    m.textContent = meta.join(' · ');
-    if (due === 'overdue') {
-      const flag = document.createElement('span');
-      flag.className = 'overdue';
-      flag.textContent = 'Overdue';
-      m.prepend(flag);
-    }
-    body.append(m);
-  }
-  if (expanded.has(task.id)) {
-    if (!editDrafts.has(task.id))
-      editDrafts.set(task.id, {
-        title: task.title,
-        notes: task.notes,
-        date: task.date || '',
-        dueDate: task.dueDate || '',
-        bucket: task.bucket,
-      });
-    const draft = editDrafts.get(task.id),
-      detail = document.createElement('form');
-    detail.className = 'task-details';
-
-    const note = document.createElement('textarea');
-    note.value = draft.notes;
-    note.placeholder = 'Add a little context…';
-    note.rows = 2;
-    note.oninput = () => (draft.notes = note.value);
-    const date = document.createElement('input');
-    date.type = 'date';
-    date.value = draft.dueDate;
-    date.oninput = () => (draft.dueDate = date.value);
-    const category = document.createElement('input');
-    category.setAttribute('list', 'categories');
-    category.placeholder = 'None';
-    category.maxLength = 40;
-    category.value = draft.bucket;
-    category.oninput = () => (draft.bucket = category.value);
-    const grid = document.createElement('div');
-    grid.className = 'detail-grid';
-    grid.append(labelled('Due date · optional', date), labelled('Category', category));
-    const actions = document.createElement('div');
-    actions.className = 'edit-actions';
-    const someday = document.createElement('button');
-    someday.type = 'button';
-    someday.className = 'someday-button';
-    someday.textContent = 'Clear due date';
-    someday.onclick = () => {
-      draft.dueDate = '';
-      date.value = '';
-    };
-    const cancel = document.createElement('button');
-    cancel.type = 'button';
-    cancel.className = 'cancel-edit';
-    cancel.textContent = 'Cancel';
-    cancel.onclick = () => {
-      editDrafts.delete(task.id);
-      expanded.delete(task.id);
-      render();
-    };
-    const applyDraft = () => {
-      const bucketName = draft.bucket.trim();
-      Object.assign(task, {
-        notes: draft.notes,
-        dueDate: draft.dueDate || null,
-        bucket: findCategory(allCategories(), bucketName) || bucketName,
-      });
-      editDrafts.delete(task.id);
-      expanded.delete(task.id);
-    };
-    const submit = document.createElement('button');
-    submit.className = 'save-edit';
-    submit.type = 'submit';
-    submit.textContent = 'Save';
-    detail.onsubmit = (e) => {
-      e.preventDefault();
-      applyDraft();
-      save();
-      render();
-      announce('Changes saved.');
-    };
-    detail.onkeydown = (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-        e.preventDefault();
-        detail.requestSubmit();
-      }
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        cancel.click();
-      }
-    };
-    actions.append(someday, cancel, submit);
-    if (!history) detail.append(moveControl(task, applyDraft));
-    detail.append(labelled('Notes', note), grid, actions);
-    body.append(detail);
-  }
+  const meta = metaLine(task, history);
+  body.append(meta);
+  if (expanded.has(task.id)) body.append(editPanel(task, history, meta));
   const more = document.createElement('button');
   more.className = 'more';
   more.append(svg('more'));
   more.setAttribute('aria-label', 'Edit ' + task.title);
   more.setAttribute('aria-expanded', expanded.has(task.id));
   more.onclick = () => {
-    expanded.has(task.id) ? expanded.delete(task.id) : expanded.add(task.id);
+    const opening = !expanded.has(task.id);
+    expanded.clear();
+    openField.clear();
+    if (opening) expanded.add(task.id);
     render();
+    document.querySelector(`[data-id="${task.id}"] .more`)?.focus({ preventScroll: true });
   };
   const controls = document.createElement('div');
   controls.className = 'task-actions';
@@ -475,59 +375,199 @@ function row(task, history = false) {
   item.append(check, body, controls);
   return item;
 }
-/** Move a task to another day. Any edits already typed in the open panel are kept. */
-function moveControl(task, applyDraft) {
-  const group = document.createElement('div');
-  group.className = 'move-to';
-  group.setAttribute('role', 'group');
-  group.setAttribute('aria-label', 'Move ' + task.title + ' to');
-  const label = document.createElement('span');
-  label.className = 'move-label';
-  label.textContent = 'Move to';
-  const chips = document.createElement('div');
-  chips.className = 'move-chips';
-  const go = (date, name) => {
-    applyDraft();
+function metaLine(task, history) {
+  const meta = [];
+  const shortDate = { month: 'short', day: 'numeric' };
+  const due = history ? null : dueLabel(task.dueDate);
+  if (task.dueDate) meta.push(due === 'today' ? 'Due today' : 'Due ' + formatDate(task.dueDate, shortDate));
+  if (!history && view === 'This week' && task.date > weekDays()[6])
+    meta.unshift(formatDate(task.date, { weekday: 'short', ...shortDate }));
+  if (task.bucket) meta.push(task.bucket);
+  if (history)
+    meta.push(
+      task.completedAt
+        ? formatDate(dayKey(task.completedAt), { month: 'short', day: 'numeric' })
+        : 'Completion date unavailable',
+    );
+  const m = document.createElement('div');
+  m.className = 'meta';
+  m.hidden = !meta.length;
+  if (meta.length) {
+    m.textContent = meta.join(' · ');
+    if (due === 'overdue') {
+      const flag = document.createElement('span');
+      flag.className = 'overdue';
+      flag.textContent = 'Overdue';
+      m.prepend(flag);
+    }
+  }
+  return m;
+}
+function textButton(label, className, onclick) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = className;
+  button.textContent = label;
+  button.onclick = onclick;
+  return button;
+}
+function closePanel(task) {
+  expanded.delete(task.id);
+  openField.delete(task.id);
+  render();
+  document.querySelector(`[data-id="${task.id}"] .more`)?.focus({ preventScroll: true });
+}
+/**
+ * The three-dot panel. Moving is one tap; every other detail stays folded until chosen,
+ * one at a time, and saves as it changes.
+ */
+function editPanel(task, history, meta) {
+  const panel = document.createElement('div');
+  panel.className = 'task-details';
+  const refresh = () => {
+    const next = metaLine(task, history);
+    meta.replaceWith(next);
+    meta = next;
+  };
+  const move = (date, name) => {
+    expanded.delete(task.id);
+    openField.delete(task.id);
     if (date) collapsedDays.delete(date);
     finishMove(task.id, { date }, { message: 'Moved to ' + name + '.' });
     focusCapture();
   };
-  for (const { label: name, date } of planningChoices()) {
-    const chip = document.createElement('button');
-    chip.type = 'button';
-    chip.textContent = name;
-    chip.disabled = (task.date || null) === date;
-    chip.setAttribute('aria-pressed', chip.disabled);
-    if (date) chip.title = formatDate(date);
-    chip.onclick = () => go(date, name);
-    chips.append(chip);
+  if (!history) {
+    const chips = document.createElement('div');
+    chips.className = 'move-chips';
+    chips.setAttribute('role', 'group');
+    chips.setAttribute('aria-label', 'Move ' + task.title + ' to');
+    for (const { label, date } of planningChoices()) {
+      const chip = textButton(label, '', () => move(date, label));
+      chip.disabled = (task.date || null) === date;
+      chip.setAttribute('aria-pressed', chip.disabled);
+      if (date) chip.title = formatDate(date);
+      chips.append(chip);
+    }
+    panel.append(chips);
   }
-  // Typing a date fires a change per segment, so moving waits for the button.
-  const other = document.createElement('label');
-  other.className = 'move-date';
+  const fields = {
+    day: ['Pick a day', () => dayField(task, move)],
+    note: ['Note', () => noteField(task)],
+    due: ['Due date', () => dueField(task, refresh)],
+    category: ['Category', () => categoryField(task)],
+  };
+  const links = document.createElement('div');
+  links.className = 'detail-links';
+  const slot = document.createElement('div');
+  slot.className = 'detail-slot';
+  const show = (name, focus) => {
+    name ? openField.set(task.id, name) : openField.delete(task.id);
+    slot.hidden = !name;
+    slot.replaceChildren(...(name ? [fields[name][1]()] : []));
+    for (const link of links.children) link.setAttribute('aria-expanded', link.dataset.field === name);
+    if (focus) slot.querySelector('textarea, input, button')?.focus({ preventScroll: true });
+  };
+  for (const [name, [label]] of Object.entries(fields)) {
+    if (history && name === 'day') continue;
+    const link = textButton(label, '', () => show(openField.get(task.id) === name ? null : name, true));
+    link.dataset.field = name;
+    links.append(link);
+  }
+  panel.append(links, slot);
+  show(openField.get(task.id));
+  panel.onkeydown = (e) => {
+    if (e.key === 'Escape' || (e.key === 'Enter' && (e.metaKey || e.ctrlKey))) {
+      e.preventDefault();
+      closePanel(task);
+    }
+  };
+  return panel;
+}
+function fieldRow(...controls) {
+  const row = document.createElement('div');
+  row.className = 'field-row';
+  row.append(...controls);
+  return row;
+}
+function dateInput(value, label) {
   const input = document.createElement('input');
   input.type = 'date';
-  input.value = task.date || '';
   input.min = '2000-01-01';
-  input.setAttribute('aria-label', 'Another day');
-  const confirm = document.createElement('button');
-  confirm.type = 'button';
-  confirm.textContent = 'Move';
-  confirm.disabled = true;
-  const valid = () => input.value && input.validity.valid && input.value !== task.date;
-  input.oninput = () => (confirm.disabled = !valid());
+  input.value = value || '';
+  input.setAttribute('aria-label', label);
+  return input;
+}
+function dayField(task, move) {
+  const input = dateInput(task.date, 'Move to another day');
+  // Typing a date reports each segment, so moving waits for the button or Return.
+  const go = textButton('Move', 'field-action', () => move(input.value, formatDate(input.value)));
+  const update = () => (go.disabled = !input.value || !input.validity.valid || input.value === task.date);
+  input.oninput = update;
   input.onkeydown = (e) => {
-    if (e.key !== 'Enter') return;
-    e.preventDefault();
-    if (valid()) confirm.click();
+    if (e.key === 'Enter' && !go.disabled) {
+      e.preventDefault();
+      go.click();
+    }
   };
-  confirm.onclick = () => go(input.value, formatDate(input.value));
-  other.append(document.createTextNode('Another day'), input);
-  const row = document.createElement('div');
-  row.className = 'move-other';
-  row.append(other, confirm);
-  group.append(label, chips, row);
-  return group;
+  update();
+  return fieldRow(input, go);
+}
+function noteField(task) {
+  const note = document.createElement('textarea');
+  note.value = task.notes;
+  note.rows = 2;
+  note.placeholder = 'Add a little context…';
+  note.setAttribute('aria-label', 'Note for ' + task.title);
+  note.oninput = () => {
+    task.notes = note.value;
+    save();
+  };
+  return note;
+}
+function dueField(task, refresh) {
+  const input = dateInput(task.dueDate, 'Due date');
+  const clear = textButton('Clear', 'field-action', () => {
+    input.value = '';
+    apply(null);
+    input.focus();
+  });
+  const apply = (value) => {
+    task.dueDate = value;
+    clear.disabled = !value;
+    save();
+    refresh();
+  };
+  clear.disabled = !task.dueDate;
+  input.oninput = () => input.value && input.validity.valid && apply(input.value);
+  return fieldRow(input, clear);
+}
+function categoryField(task) {
+  const choose = (name) => {
+    task.bucket = name;
+    save();
+    render();
+    document.querySelector(`[data-id="${task.id}"] .category-choices button`)?.focus({ preventScroll: true });
+  };
+  const wrap = document.createElement('div');
+  wrap.className = 'category-choices';
+  for (const name of allCategories()) {
+    const chip = textButton(name, '', () => choose(task.bucket === name ? '' : name));
+    chip.setAttribute('aria-pressed', task.bucket === name);
+    wrap.append(chip);
+  }
+  const form = document.createElement('form');
+  const input = document.createElement('input');
+  input.placeholder = 'New category';
+  input.maxLength = 40;
+  input.setAttribute('aria-label', 'New category');
+  form.append(input);
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const name = input.value.trim();
+    if (name) choose(addCategory(name));
+  };
+  wrap.append(form);
+  return wrap;
 }
 function groupLabel(text, secondary) {
   const el = document.createElement('div');
@@ -772,22 +812,55 @@ function renderHistory() {
     target.append(msg);
   }
 }
+let readLiterally = false;
+/** What the capture field will save, combining typed shortcuts with the options below it. */
+function readCapture() {
+  const text = $('#new-task').value;
+  return readLiterally ? { title: text.trim() } : parseCapture(text, allCategories());
+}
+const relativeDay = (date) => {
+  if (date === null) return 'Someday';
+  if (date === dayKey()) return 'Today';
+  if (date === addDays(dayKey(), 1)) return 'Tomorrow';
+  return formatDate(date, { weekday: 'short', month: 'short', day: 'numeric' });
+};
+function previewCapture() {
+  const { date, dueDate, bucket: category } = readCapture();
+  const parts = [];
+  if (date !== undefined) parts.push(relativeDay(date));
+  if (dueDate) parts.push('Due ' + relativeDay(dueDate));
+  if (category) parts.push(category);
+  const preview = $('.capture-preview');
+  preview.hidden = !parts.length;
+  preview.querySelector('span').textContent = parts.join(' · ');
+}
+$('#new-task').oninput = () => {
+  if (!$('#new-task').value) readLiterally = false;
+  previewCapture();
+};
+$('.capture-preview button').onclick = () => {
+  readLiterally = true;
+  previewCapture();
+  $('#new-task').focus();
+};
 $('.capture').onsubmit = (e) => {
   e.preventDefault();
-  const title = $('#new-task').value.trim();
-  if (!title) return;
-  tasks.unshift(
-    captureTask(title, view, {
-      dueDate: $('#new-date').value || null,
-      bucket: $('#new-bucket').value.trim(),
-    }),
-  );
+  const typed = readCapture();
+  if (!typed.title) return;
+  const task = captureTask(typed.title, view, {
+    dueDate: typed.dueDate || $('#new-date').value || null,
+    bucket: typed.bucket ? addCategory(typed.bucket) : $('#new-bucket').value.trim(),
+  });
+  if (typed.date !== undefined) task.date = typed.date;
+  tasks.unshift(task);
   $('#new-task').value = '';
+  readLiterally = false;
+  previewCapture();
   resetCaptureOptions();
   save();
   render();
   $('#new-task').focus();
-  announce('Added. One thing at a time.');
+  announce(typed.date === undefined ? 'Added. One thing at a time.' : `Added to ${relativeDay(typed.date)}.`);
 };
 $('.capture-options').onclick = () => {
   const el = $('.capture-details');
@@ -889,8 +962,7 @@ $('.new-category').onsubmit = (e) => {
     name = input.value.trim();
   if (!name) return;
   const existing = findCategory(allCategories(), name);
-  if (!existing) customCategories = [...customCategories, name];
-  saveCategories();
+  addCategory(name);
   input.value = '';
   $('.new-category').hidden = true;
   render();
@@ -933,7 +1005,6 @@ function changeCategory(from, to) {
   customCategories = result.categories;
   if (bucket === from) bucket = result.name || 'all';
   if ($('#new-bucket').value === from) $('#new-bucket').value = result.name;
-  for (const draft of editDrafts.values()) if (draft.bucket === from) draft.bucket = result.name;
   setUndo({ kind: 'category', ids, from, to: result.name, categories: previous });
   saveCategories();
   save();
@@ -1428,10 +1499,19 @@ document.addEventListener('keydown', (e) => {
     endPointerReorder(false);
   }
 });
+// Command–1, 2 and 3 switch between Today, This week and Someday.
+document.addEventListener('keydown', (e) => {
+  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || !['1', '2', '3'].includes(e.key)) return;
+  e.preventDefault();
+  $('nav').querySelectorAll('button')[e.key - 1].click();
+  focusCapture();
+});
 // Escape backs out one step at a time: anything open first, then the window itself.
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
-  if (!$('.capture-details').hidden) {
+  const open = tasks.find((t) => expanded.has(t.id));
+  if (open) closePanel(open);
+  else if (!$('.capture-details').hidden) {
     resetCaptureOptions();
     $('#new-task').focus();
   } else if (nativeData) postNative({ type: 'hide' });

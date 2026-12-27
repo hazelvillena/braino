@@ -117,6 +117,8 @@ test('Move to reaches every plan, keeps typed notes, and can be undone', async (
     await page.click(`.move-chips button:text-is("${name}")`);
   };
   await page.click('.tasks .more');
+  assert.equal(await page.locator('.task-details :is(input, textarea)').count(), 0);
+  await page.click('.detail-links [data-field=note]');
   await page.fill('.task-details textarea', 'typed first');
   await page.click('.move-chips button:text-is("Tomorrow")');
   let [moved] = await saved(page);
@@ -132,8 +134,9 @@ test('Move to reaches every plan, keeps typed notes, and can be undone', async (
   await page.click('.status button');
   assert.equal((await saved(page))[0].date, null);
   await page.click('.tasks .more');
-  await page.fill('.move-date input', '2027-02-03');
-  await page.click('.move-other button');
+  await page.click('.detail-links [data-field=day]');
+  await page.fill('.field-row input', '2027-02-03');
+  await page.click('.field-action');
   assert.equal((await saved(page))[0].date, '2027-02-03');
 });
 test('Overdue Someday tasks surface in Today', async (t) => {
@@ -143,15 +146,14 @@ test('Overdue Someday tasks surface in Today', async (t) => {
 });
 test('Creating a category hides nothing; rename, delete and undo keep tasks', async (t) => {
   const page = await open(t, [task('one', '2026-12-27')]);
-  await page.click('.category-trigger');
-  await page.click('.category-menu button:last-child');
-  await page.fill('.new-category input', 'Wrok');
-  await page.press('.new-category input', 'Enter');
-  assert.deepEqual(await titles(page), ['one']);
+  assert.ok(!(await page.isVisible('.category-trigger')));
   await page.click('.tasks .more');
-  await page.fill('.detail-grid input[list]', 'wrok');
-  await page.click('.save-edit');
+  await page.click('.detail-links [data-field=category]');
+  await page.fill('.category-choices input', 'Wrok');
+  await page.press('.category-choices input', 'Enter');
+  assert.deepEqual(await titles(page), ['one']);
   assert.equal((await saved(page))[0].bucket, 'Wrok');
+  await page.keyboard.press('Escape');
   await page.click('.category-trigger');
   await page.click('.category-menu button:last-child');
   await page.fill('.category-manager input', 'Work');
@@ -166,9 +168,12 @@ test('Creating a category hides nothing; rename, delete and undo keep tasks', as
   ]);
 });
 test('Escape closes what is open before hiding the window', async (t) => {
-  const page = await open(t, [task('one', '2026-12-27')]);
+  const page = await open(t, [task('one', '2026-12-27', { bucket: 'Home' })]);
   await page.click('.title');
   await page.keyboard.press('Escape');
+  await page.click('.tasks .more');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('.task-details').count(), 0);
   await page.click('.capture-options');
   await page.keyboard.press('Escape');
   await page.click('.category-trigger');
@@ -185,4 +190,39 @@ test('The shortcut label is live and opens settings; problems stay on screen', a
   await page.evaluate(() => brainoSaveFailed('Shortcut unavailable.'));
   await page.clock.runFor(20000);
   assert.equal(await page.innerText('.status span'), 'Shortcut unavailable.');
+});
+test('Typed days and categories are previewed, applied and refusable', async (t) => {
+  const page = await open(t, [], { native: { categories: ['Work'] } });
+  await page.fill('#new-task', 'Call Sam tomorrow #work');
+  assert.equal(await page.innerText('.capture-preview span'), 'Tomorrow · Work');
+  await page.press('#new-task', 'Enter');
+  let [first] = await saved(page);
+  assert.deepEqual([first.title, first.date, first.bucket], ['Call Sam', '2026-12-28', 'Work']);
+  assert.equal(await page.innerText('.status span'), 'Added to Tomorrow.');
+  await page.fill('#new-task', 'Plan for tomorrow');
+  await page.click('.capture-preview button');
+  await page.press('#new-task', 'Enter');
+  [first] = await saved(page);
+  assert.deepEqual([first.title, first.date], ['Plan for tomorrow', '2026-12-27']);
+  await page.fill('#new-task', 'Pay rent due friday');
+  await page.press('#new-task', 'Enter');
+  [first] = await saved(page);
+  assert.deepEqual([first.title, first.date, first.dueDate], ['Pay rent', '2026-12-27', '2027-01-01']);
+});
+test('Due dates save and clear in place, one detail open at a time', async (t) => {
+  const page = await open(t, [task('one', '2026-12-27')]);
+  await page.click('.tasks .more');
+  await page.click('.detail-links [data-field=note]');
+  await page.click('.detail-links [data-field=due]');
+  assert.equal(await page.locator('.task-details textarea').count(), 0);
+  await page.fill('.field-row input', '2026-12-20');
+  assert.equal((await saved(page))[0].dueDate, '2026-12-20');
+  assert.equal(await page.innerText('.overdue'), 'Overdue');
+  await page.click('.field-action');
+  assert.equal((await saved(page))[0].dueDate, null);
+});
+test('Command–number switches views', async (t) => {
+  const page = await open(t, []);
+  await page.keyboard.press('Meta+3');
+  assert.equal(await page.innerText('h1'), 'Someday');
 });

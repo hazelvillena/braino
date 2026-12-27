@@ -140,3 +140,55 @@ export function restoreTaskOrder(tasks, order, movedId, previousDate) {
     .map((t) => (t.id === movedId ? { ...t, date: previousDate } : t))
     .sort((a, b) => (ranks.get(a.id) ?? Infinity) - (ranks.get(b.id) ?? Infinity));
 }
+
+const weekdayNames = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+const monthNames = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const dayPhrase = new RegExp(
+  `(?:^|\\s)(?:(due|on|by)\\s+)?(today|tomorrow|tmrw|next week|someday|${weekdayNames.join('|')}|` +
+    '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|' +
+    'oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\s+\\d{1,2})$',
+  'i',
+);
+function phraseToDay(phrase, now) {
+  const today = dayKey(now);
+  if (phrase === 'today') return today;
+  if (phrase === 'tomorrow' || phrase === 'tmrw') return addDays(today, 1);
+  if (phrase === 'next week') return addDays(weekDays(now)[0], 7);
+  if (phrase === 'someday') return null;
+  const weekday = weekdayNames.indexOf(phrase);
+  if (weekday >= 0) return addDays(today, (weekday - parseDay(today).getDay() + 7) % 7 || 7);
+  const [name, number] = phrase.split(/\s+/);
+  const month = monthNames.indexOf(name.slice(0, 3));
+  for (const year of [now.getFullYear(), now.getFullYear() + 1]) {
+    const date = new Date(year, month, Number(number));
+    if (date.getMonth() !== month || date.getDate() !== Number(number)) continue;
+    if (dayKey(date) >= today) return dayKey(date);
+  }
+  return undefined;
+}
+/**
+ * Read a day at the end of a task and a #category anywhere in it.
+ * “due” or “by” sets the due date; anything else sets the planned day.
+ * Fields that were not mentioned are left undefined.
+ */
+export function parseCapture(text, categories = [], now = new Date()) {
+  const literal = { title: text.trim() };
+  const found = {};
+  let title = literal.title;
+  const tag = title.match(/(?:^|\s)#(\p{L}[\p{L}\p{N}_-]{0,39})(?=\s|$)/u);
+  if (tag) {
+    found.bucket =
+      findCategory(categories, tag[1]) || findCategory(categories, tag[1].replaceAll('-', ' ')) || tag[1];
+    title = (title.slice(0, tag.index) + title.slice(tag.index + tag[0].length)).trim();
+  }
+  const day = title.match(dayPhrase);
+  if (day) {
+    const value = phraseToDay(day[2].toLowerCase(), now);
+    const isDue = /^(due|by)$/i.test(day[1] || '');
+    if (value !== undefined && !(isDue && value === null)) {
+      found[isDue ? 'dueDate' : 'date'] = value;
+      title = title.slice(0, day.index).trim();
+    }
+  }
+  return title ? { title, ...found } : literal;
+}

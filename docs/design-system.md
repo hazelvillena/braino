@@ -31,6 +31,8 @@ The supplied transparent pixel brain is the identity. Preserve its silhouette an
 
 The input reads “add something” inside a soft dashed container. Return saves and leaves capture ready for another task. The footer reads “Log your to do’s.”
 
+Capture also reads a day at the end of the text and a #category anywhere in it. Always preview what was understood before saving and offer “Keep as text”. The category filter stays hidden until a category exists.
+
 A title is sufficient. Due date and category controls start collapsed; opening them should be a choice, not a required step. Due dates begin unset. Category defaults to none unless a category filter supplies the capture context.
 
 Control–Space shows and focuses the Mac app from the background. Pressing it again while the window is active hides it. Escape closes whatever is open first, then hides the window. Returning by any route other than the shortcut keeps an edit in progress. A category or due date chosen for capture applies to one task only. Delayed focus callbacks must never reopen a hidden window. In This week, capture focus goes to today's inline field, expanding its day card if needed. The browser shortcut only focuses capture within the page.
@@ -41,7 +43,7 @@ Control–Space shows and focuses the Mac app from the background. Pressing it a
 - **This week:** Monday–Sunday in local time, with a white collapsible card and inline capture for every day, including empty days. Entering the view initially scrolls Today to the top; earlier days remain above it. Today is not a sticky header.
 - **Later:** a card after Sunday in This week, shown only when tasks are planned beyond this week.
 - **Someday:** tasks without a planned day.
-- **Move to:** in the three-dot panel: Today, Tomorrow, Next week (Monday), Someday or another day. It applies immediately, keeps edits typed in the panel and offers Undo.
+- **Move to:** the first row of the three-dot panel: Today, Tomorrow, Next week (Monday) or Someday. One tap applies it and offers Undo. “Pick a day” covers everything else.
 - **Due date:** separate from planning placement. Setting one never changes the plan. Once due, the task also appears in Today with “Due today” or a quiet Overdue label.
 - **Categories:** optional names, with All, Uncategorized and named filters. The custom category menu includes New category…; named categories persist even when empty. Creating one never changes the filter. Edit categories… renames, merges or deletes; tasks are always kept.
 - **Completed:** absent until at least one task is completed. It opens with Past week selected and honors the category filter. Reopen a task using its check.
@@ -60,7 +62,7 @@ Task cards must not shrink inside the flex list. Opening a structured task edito
 
 ## Editing, ordering and recovery
 
-Titles and expanded notes edit directly in place and persist as typed. There is no separate Edit note link. The icon-only note chevron sits immediately before the ellipsis. The structured editor keeps Save/Cancel for notes, due date and category, without duplicating the inline title field.
+Titles and expanded notes edit directly in place and persist as typed. There is no separate Edit note link. The icon-only note chevron sits immediately before the ellipsis. The three-dot panel shows only the move choices and four quiet links: Pick a day, Note, Due date and Category. One detail opens at a time and saves as it changes, so there is no Save or Cancel. Only one task’s panel is open at once; Escape closes it.
 
 A small grip before the check appears on hover or focus. Pointer capture supports dragging in both browser and WebKit. A lifted task preview follows the pointer; a full yellow destination gap opens while neighbors slide aside. The task settles into its final position on release. Edge scrolling supports long lists. Empty or collapsed weekly days accept a drop and open after a successful move. Escape cancels.
 

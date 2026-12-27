@@ -1872,52 +1872,106 @@ html.desktop .content {
   color: #8a3a22;
   font-weight: 600;
 }
-.move-to {
-  display: grid;
-  gap: 7px;
-}
-.move-label {
-  font-size: 11px;
-  color: var(--muted);
-}
 .move-chips {
   display: flex;
   gap: 4px;
 }
-.move-chips button {
-  flex: 1 1 auto;
-  white-space: nowrap;
-}
 .move-chips button,
-.move-other button {
+.category-choices button,
+.field-action {
   font-size: 11px;
   font-weight: 600;
-  padding: 6px 5px;
+  padding: 7px 6px;
   border-radius: 8px;
   background: #f1f3ea;
 }
+.move-chips button {
+  flex: 1 1 auto;
+  padding-inline: 4px;
+  white-space: nowrap;
+}
 .move-chips button:hover:not(:disabled),
-.move-other button:hover:not(:disabled) {
+.category-choices button:hover,
+.field-action:hover:not(:disabled) {
   background: #e4e9d8;
 }
-.move-chips button[aria-pressed='true'] {
+.move-chips button[aria-pressed='true'],
+.category-choices button[aria-pressed='true'] {
   background: var(--yellow);
 }
-.move-other {
+.detail-links {
   display: flex;
-  align-items: end;
+  justify-content: space-between;
+}
+.detail-links button {
+  background: none;
+  color: var(--muted);
+  font-size: 11px;
+  padding: 5px 4px;
+  border-radius: 6px;
+}
+.detail-links button:hover,
+.detail-links button[aria-expanded='true'] {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.detail-slot textarea,
+.detail-slot input {
+  width: 100%;
+  min-width: 0;
+}
+.task .task-details {
+  gap: 7px;
+}
+.field-row {
+  display: flex;
   gap: 6px;
 }
-.move-other .move-date {
-  flex: 1;
-}
-.move-other button {
-  min-height: 34px;
+.field-action {
   padding: 6px 12px;
 }
-.move-other button:disabled,
-.category-manager button:disabled {
+.field-action:disabled {
   opacity: 0.45;
+}
+.category-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.category-choices button {
+  padding: 7px 10px;
+}
+.category-choices form {
+  flex: 1 1 100px;
+}
+.capture-preview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 4px 0 14px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.capture-preview button {
+  background: none;
+  color: var(--muted);
+  font-size: 11px;
+  padding: 4px 6px;
+}
+.capture-tip {
+  flex-basis: 100%;
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+.meta[hidden],
+.detail-slot[hidden],
+.capture-preview[hidden],
+.bucket-filter[hidden] {
+  display: none !important;
 }
 .is-later .day-heading {
   cursor: default;

@@ -15,6 +15,7 @@ import {
   dueLabel,
   planningChoices,
   replaceCategory,
+  parseCapture,
 } from '../preview/model.mjs';
 const now = new Date('2026-11-06T12:00:00');
 const open = (id, date, bucket = '') => ({ id, title: id, date, bucket, completed: false });
@@ -222,4 +223,19 @@ test('Categories rename, merge regardless of case, and delete without losing tas
   assert.deepEqual(removed.categories, ['Home']);
   assert.equal(removed.tasks.length, 2);
   assert.equal(removed.tasks[0].bucket, '');
+});
+
+test('Typed capture reads a trailing day and a #category, and leaves ordinary text alone', () => {
+  const read = (text) => parseCapture(text, ['Home office'], now); // Friday, November 6
+  assert.deepEqual(read('Call Sam tomorrow'), { title: 'Call Sam', date: '2026-11-07' });
+  assert.deepEqual(read('Report on Friday'), { title: 'Report', date: '2026-11-13' });
+  assert.deepEqual(read('Taxes by jan 5'), { title: 'Taxes', dueDate: '2027-01-05' });
+  assert.deepEqual(read('Learn piano someday'), { title: 'Learn piano', date: null });
+  assert.deepEqual(read('Fix chair #home-office next week'), {
+    title: 'Fix chair',
+    bucket: 'Home office',
+    date: '2026-11-09',
+  });
+  for (const text of ['Tomorrow never dies', 'Fix issue #123', 'today', '#idea', 'Party feb 31'])
+    assert.equal(read(text).title, text);
 });

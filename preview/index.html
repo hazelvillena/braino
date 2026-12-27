@@ -73,13 +73,18 @@
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 17h16M9 4v6M15 14v6" /></svg>
               </button>
             </form>
+            <div class="capture-preview" role="status" hidden>
+              <span></span
+              ><button type="button" aria-label="Keep these words in the task instead">Keep as text</button>
+            </div>
             <div class="capture-details" hidden>
               <label class="due-option"
                 >Due date <span>optional</span
                 ><input id="new-date" type="date" aria-label="Due date (optional)" /></label
               ><select id="capture-category" aria-label="Task category">
                 <option value="">No category</option></select
-              ><input id="new-bucket" type="hidden" /><datalist id="categories"></datalist>
+              ><input id="new-bucket" type="hidden" />
+              <p class="capture-tip">Or just type it: “Call Sam tomorrow #work”</p>
             </div>
           </div>
           <section class="completed-section">
