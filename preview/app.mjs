@@ -1,181 +1,1202 @@
-import {dayKey,parseDay,addDays,weekDays,normalize,activeTasks,completedTasks,toggleTask,captureTask,moveTask,restoreTaskOrder} from '/model.mjs';
-const $=s=>document.querySelector(s), key='braino-preview-v2';
-const icons={sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"/>',week:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4M17 3v4M3 10h18"/>',someday:'<path d="M4 13a5 5 0 0 1 6-7 6 6 0 0 1 10 5 4 4 0 0 1-1 8H7a4 4 0 0 1-3-6Z"/>',check:'<path d="m4 10 4 4 8-9"/>',more:'<circle cx="5" cy="12" r=".5"/><circle cx="12" cy="12" r=".5"/><circle cx="19" cy="12" r=".5"/>'};
-const svg=name=>{const node=document.createElementNS('http://www.w3.org/2000/svg','svg');node.setAttribute('viewBox',name==='check'?'0 0 20 20':'0 0 24 24');node.setAttribute('aria-hidden','true');node.innerHTML=icons[name];return node};
-const demo=()=>[{id:crypto.randomUUID(),title:'Make space for a good idea',date:dayKey(),notes:'',bucket:'',completed:false},{id:crypto.randomUUID(),title:'A little progress on Braino',date:dayKey(),notes:'One small step is enough.',bucket:'',completed:false},{id:crypto.randomUUID(),title:'Take a proper screen break',date:dayKey(),notes:'',bucket:'',completed:false},{id:crypto.randomUUID(),title:'Explore a new idea',date:addDays(dayKey(),2),notes:'',bucket:'',completed:false},{id:crypto.randomUUID(),title:'A place for a someday thought',date:null,notes:'',bucket:'',completed:false}];
-const nativeData=window.brainoNativeData;
-if(nativeData)document.documentElement.classList.add('desktop');
-let tasks;if(nativeData){tasks=normalize(nativeData.tasks||[])}else{try{const stored=localStorage.getItem(key)||localStorage.getItem('braino-preview-v1');if(stored)tasks=normalize(JSON.parse(stored))}catch{}if(!Array.isArray(tasks))tasks=demo()}
-let draggedTaskId=null,pointerReorder=null;
-let view='Today',day=null,bucket='all',expanded=new Set(),pending=new Map(),lastUndo=null;
-let customCategories=nativeData?.categories||[];if(!nativeData){try{customCategories=JSON.parse(localStorage.getItem('braino-preview-categories')||'[]');if(!Array.isArray(customCategories))customCategories=[]}catch{}}
-const editDrafts=new Map(), inlineDrafts=new Map(), notesOpen=new Set(), collapsedDays=new Set();
-const reduce=()=>matchMedia('(prefers-reduced-motion: reduce)').matches||document.body.classList.contains('reduce-motion');
-const save=()=>{if(nativeData){if(nativeData.readOnly){announce('Tasks could not be loaded. Reopen Braino before editing.');return}window.webkit.messageHandlers.braino.postMessage({type:'save',tasks});return}try{localStorage.setItem(key,JSON.stringify(tasks))}catch{announce('Storage unavailable. Changes last for this visit.')}};
-const announce=text=>{$('.status span').textContent=text};
-const formatDate=(key,options={weekday:'long',month:'short',day:'numeric'})=>new Intl.DateTimeFormat(undefined,options).format(parseDay(key));
-function option(value,label){const o=document.createElement('option');o.value=value;o.textContent=label;return o}
-function refreshBuckets(){const categories=[...new Set([...customCategories,...tasks.map(t=>t.bucket).filter(Boolean)])].sort();const filter=$('#bucket-filter');filter.replaceChildren(option('all','All'),option('none','Uncategorized'),...categories.map(c=>option(c,c)),option('__new__','＋ New category…'));if(bucket!=='all'&&bucket!=='none'&&!categories.includes(bucket))bucket='all';filter.value=bucket;$('#categories').replaceChildren(...categories.map(c=>option(c,c)));const captureCategory=$('#capture-category');captureCategory.replaceChildren(option('','No category'),...categories.map(c=>option(c,c)));captureCategory.value=$('#new-bucket').value;renderCategoryMenu(categories);}
-function complete(task){if(pending.has(task.id))return;if(task.completed){Object.assign(task,toggleTask(task));save();render();announce('Task reopened.');return}const finish=()=>{pending.delete(task.id);if(!tasks.includes(task))return;task.completed=true;task.completedAt=new Date().toISOString();save();lastUndo={kind:'complete',id:task.id};render();$('.status button').hidden=false;announce('A little lighter. Task completed.');$('.tasks .check, #new-task')?.focus({preventScroll:true})};if(reduce()){finish();return}const row=document.querySelector(`[data-id="${task.id}"]`);row?.classList.add('finishing');row?.querySelector('.check')?.setAttribute('disabled','');pending.set(task.id,setTimeout(finish,480));setTimeout(()=>document.querySelector(`[data-id="${task.id}"]`)?.classList.add('leaving'),340);}
-function labelled(label,control){const el=document.createElement('label');el.append(document.createTextNode(label),control);return el}
-function row(task,history=false){const item=document.createElement('article');item.className='task'+(history?' completed':'')+(pending.has(task.id)?' finishing':'');item.dataset.id=task.id;const check=document.createElement('button');check.className='check';check.disabled=pending.has(task.id);check.append(svg('check'));check.setAttribute('aria-label',(history?'Reopen ':'Complete ')+task.title);check.onclick=()=>complete(task);const body=document.createElement('div');body.className='taskbody';const wrap=document.createElement('span');wrap.className='title-wrap';const title=document.createElement('textarea');title.className='title inline-title';title.value=task.title;title.rows=1;title.setAttribute('aria-label','Task title for '+task.title);let originalTitle=task.title;const sizeTitle=()=>{title.style.height='auto';title.style.height=Math.max(20,title.scrollHeight)+'px'};title.onfocus=()=>originalTitle=task.title;title.oninput=()=>{task.title=title.value;save();sizeTitle()};title.onblur=()=>{task.title=title.value.trim()||originalTitle;title.value=task.title;save();sizeTitle()};title.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();title.blur()}if(e.key==='Escape'){e.preventDefault();title.value=originalTitle;task.title=originalTitle;save();title.blur()}};requestAnimationFrame(sizeTitle);const scratch=document.createElement('span');scratch.className='scratch';wrap.append(title,scratch);body.append(wrap);let noteDisclosure=null;
-if(task.notes&&!expanded.has(task.id)){
- const panel=document.createElement('div');panel.className='notes-panel'+(notesOpen.has(task.id)?' open':'');panel.setAttribute('aria-hidden',!notesOpen.has(task.id));
- const inner=document.createElement('div');inner.className='notes-inner';inner.inert=!notesOpen.has(task.id);const note=document.createElement('textarea');note.className='inline-note';note.value=task.notes;note.rows=1;note.placeholder='Add a note…';note.setAttribute('aria-label','Note for '+task.title);let original=task.notes;
- const sizeNote=()=>{note.style.height='auto';note.style.height=Math.max(19,note.scrollHeight)+'px'};note.onfocus=()=>{original=task.notes;sizeNote()};note.oninput=()=>{task.notes=note.value;save();sizeNote()};note.onblur=()=>{if(task.notes!==original)announce('Note saved.')};note.onkeydown=e=>{if((e.metaKey||e.ctrlKey)&&e.key==='Enter'){e.preventDefault();note.blur()}if(e.key==='Escape'){e.preventDefault();task.notes=original;note.value=original;save();sizeNote();note.blur()}};inner.append(note);requestAnimationFrame(sizeNote);panel.append(inner);body.append(panel);
- noteDisclosure=document.createElement('button');noteDisclosure.className='note-toggle';noteDisclosure.title=notesOpen.has(task.id)?'Hide notes':'Show notes';noteDisclosure.setAttribute('aria-expanded',notesOpen.has(task.id));noteDisclosure.setAttribute('aria-label','Notes for '+task.title);noteDisclosure.innerHTML='<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>';
- noteDisclosure.onclick=()=>{const open=!notesOpen.has(task.id);open?notesOpen.add(task.id):notesOpen.delete(task.id);noteDisclosure.setAttribute('aria-expanded',open);noteDisclosure.title=open?'Hide notes':'Show notes';panel.classList.toggle('open',open);panel.setAttribute('aria-hidden',!open);inner.inert=!open};
-}const meta=[];if(task.dueDate)meta.push('Due '+formatDate(task.dueDate,{month:'short',day:'numeric'}));if(task.bucket)meta.push(task.bucket);if(history)meta.push(task.completedAt?formatDate(dayKey(task.completedAt),{month:'short',day:'numeric'}):'Completion date unavailable');if(meta.length){const m=document.createElement('div');m.className='meta';m.textContent=meta.join(' · ');body.append(m)}if(expanded.has(task.id)){
-  if(!editDrafts.has(task.id))editDrafts.set(task.id,{title:task.title,notes:task.notes,date:task.date||'',dueDate:task.dueDate||'',bucket:task.bucket});
-  const draft=editDrafts.get(task.id), detail=document.createElement('form');detail.className='task-details';
-
-  const note=document.createElement('textarea');note.value=draft.notes;note.placeholder='Add a little context…';note.rows=2;note.oninput=()=>draft.notes=note.value;
-  const date=document.createElement('input');date.type='date';date.value=draft.dueDate;date.oninput=()=>draft.dueDate=date.value;
-  const category=document.createElement('input');category.setAttribute('list','categories');category.placeholder='None';category.maxLength=40;category.value=draft.bucket;category.oninput=()=>draft.bucket=category.value;
-  const grid=document.createElement('div');grid.className='detail-grid';grid.append(labelled('Due date · optional',date),labelled('Category',category));
-  const actions=document.createElement('div');actions.className='edit-actions';const someday=document.createElement('button');someday.type='button';someday.className='someday-button';someday.textContent='Clear due date';someday.onclick=()=>{draft.dueDate='';date.value=''};
-  const cancel=document.createElement('button');cancel.type='button';cancel.className='cancel-edit';cancel.textContent='Cancel';cancel.onclick=()=>{editDrafts.delete(task.id);expanded.delete(task.id);render()};
-  const submit=document.createElement('button');submit.className='save-edit';submit.type='submit';submit.textContent='Save';
-  detail.onsubmit=e=>{e.preventDefault();Object.assign(task,{notes:draft.notes,dueDate:draft.dueDate||null,bucket:draft.bucket.trim()});save();editDrafts.delete(task.id);expanded.delete(task.id);render();announce('Changes saved.')};
-  detail.onkeydown=e=>{if((e.metaKey||e.ctrlKey)&&e.key==='Enter'){e.preventDefault();detail.requestSubmit()}if(e.key==='Escape'){e.preventDefault();cancel.click()}};
-  actions.append(someday,cancel,submit);detail.append(labelled('Notes',note),grid,actions);body.append(detail)
-}const more=document.createElement('button');more.className='more';more.append(svg('more'));more.setAttribute('aria-label','Edit '+task.title);more.setAttribute('aria-expanded',expanded.has(task.id));more.onclick=()=>{expanded.has(task.id)?expanded.delete(task.id):expanded.add(task.id);render()};const controls=document.createElement('div');controls.className='task-actions';if(noteDisclosure)controls.append(noteDisclosure);controls.append(more);const remove=document.createElement('button');remove.className='delete-task';remove.type='button';remove.title='Delete task';remove.setAttribute('aria-label','Delete '+task.title);remove.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"/></svg>';remove.onclick=()=>deleteTask(task);controls.append(remove);if(!history){item.append(dragHandle(task,item))}item.append(check,body,controls);return item;}
-function groupLabel(text,secondary){const el=document.createElement('div');el.className='group-label';el.textContent=text;if(secondary){const span=document.createElement('span');span.textContent=secondary;el.append(span)}return el}
-function updatePill(){
- const nav=$('nav'), active=nav.querySelector('.active'), highlight=nav.querySelector('.pill-highlight');
- if(!active||!highlight)return;
- highlight.style.width=active.offsetWidth+'px';highlight.style.height=active.offsetHeight+'px';highlight.style.transform=`translate3d(${active.offsetLeft}px,${active.offsetTop}px,0)`;
+import {
+  dayKey,
+  parseDay,
+  addDays,
+  weekDays,
+  normalize,
+  activeTasks,
+  completedTasks,
+  toggleTask,
+  captureTask,
+  moveTask,
+  restoreTaskOrder,
+} from '/model.mjs';
+const $ = (s) => document.querySelector(s),
+  key = 'braino-preview-v2';
+const icons = {
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"/>',
+  week: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4M17 3v4M3 10h18"/>',
+  someday: '<path d="M4 13a5 5 0 0 1 6-7 6 6 0 0 1 10 5 4 4 0 0 1-1 8H7a4 4 0 0 1-3-6Z"/>',
+  check: '<path d="m4 10 4 4 8-9"/>',
+  more: '<circle cx="5" cy="12" r=".5"/><circle cx="12" cy="12" r=".5"/><circle cx="19" cy="12" r=".5"/>',
+};
+const svg = (name) => {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  node.setAttribute('viewBox', name === 'check' ? '0 0 20 20' : '0 0 24 24');
+  node.setAttribute('aria-hidden', 'true');
+  node.innerHTML = icons[name];
+  return node;
+};
+const demo = () => [
+  {
+    id: crypto.randomUUID(),
+    title: 'Make space for a good idea',
+    date: dayKey(),
+    notes: '',
+    bucket: '',
+    completed: false,
+  },
+  {
+    id: crypto.randomUUID(),
+    title: 'A little progress on Braino',
+    date: dayKey(),
+    notes: 'One small step is enough.',
+    bucket: '',
+    completed: false,
+  },
+  {
+    id: crypto.randomUUID(),
+    title: 'Take a proper screen break',
+    date: dayKey(),
+    notes: '',
+    bucket: '',
+    completed: false,
+  },
+  {
+    id: crypto.randomUUID(),
+    title: 'Explore a new idea',
+    date: addDays(dayKey(), 2),
+    notes: '',
+    bucket: '',
+    completed: false,
+  },
+  {
+    id: crypto.randomUUID(),
+    title: 'A place for a someday thought',
+    date: null,
+    notes: '',
+    bucket: '',
+    completed: false,
+  },
+];
+const nativeData = window.brainoNativeData;
+if (nativeData) document.documentElement.classList.add('desktop');
+let tasks;
+if (nativeData) {
+  tasks = normalize(nativeData.tasks || []);
+} else {
+  try {
+    const stored = localStorage.getItem(key) || localStorage.getItem('braino-preview-v1');
+    if (stored) tasks = normalize(JSON.parse(stored));
+  } catch {}
+  if (!Array.isArray(tasks)) tasks = demo();
 }
-function renderTabs(){
- const nav=$('nav');
- if(!nav.children.length){const highlight=document.createElement('span');highlight.className='pill-highlight';highlight.setAttribute('aria-hidden','true');nav.append(highlight);
- for(const [name,icon] of [['Today','sun'],['This week','week'],['Someday','someday']]){const b=document.createElement('button');b.dataset.view=name;b.append(svg(icon),document.createTextNode(name));b.onclick=()=>{if(view===name)return;const oldHeight=$('.view-content').getBoundingClientRect().height;view=name;day=null;$('.capture-details').hidden=true;$('.capture-options').setAttribute('aria-expanded','false');render();if(view==='This week')requestAnimationFrame(()=>anchorToday());if(!reduce()){$('.view-content').getAnimations().forEach(a=>a.cancel());$('.view-content').animate([{opacity:0,transform:'translateY(5px)',height:oldHeight+'px'},{opacity:1,transform:'translateY(0)',height:$('.view-content').getBoundingClientRect().height+'px'}],{duration:260,easing:'cubic-bezier(.22,1,.36,1)'})}};nav.append(b)}
- new ResizeObserver(updatePill).observe(nav);
- }
- for(const b of nav.querySelectorAll('button')){b.classList.toggle('active',b.dataset.view===view);b.setAttribute('aria-pressed',b.dataset.view===view)}
- updatePill();requestAnimationFrame(()=>nav.classList.add('ready'));
+let draggedTaskId = null,
+  pointerReorder = null;
+let view = 'Today',
+  day = null,
+  bucket = 'all',
+  expanded = new Set(),
+  pending = new Map(),
+  lastUndo = null;
+let customCategories = nativeData?.categories || [];
+if (!nativeData) {
+  try {
+    customCategories = JSON.parse(localStorage.getItem('braino-preview-categories') || '[]');
+    if (!Array.isArray(customCategories)) customCategories = [];
+  } catch {}
 }
-function weeklyDay(date,entries){
- const section=document.createElement('section');section.className='week-day'+(date===dayKey()?' is-today':'');section.setAttribute('aria-label',formatDate(date));
- const header=document.createElement('button');header.type='button';header.className='week-heading day-heading';header.dataset.day=date;header.setAttribute('aria-label',formatDate(date));header.setAttribute('aria-expanded',!collapsedDays.has(date));const name=document.createElement('strong');name.textContent=date===dayKey()?'Today':formatDate(date,{weekday:'long'});const number=document.createElement('span');number.textContent=formatDate(date,{month:'short',day:'numeric'});const count=document.createElement('span');count.className='day-count';count.textContent=entries.length;const arrow=document.createElementNS('http://www.w3.org/2000/svg','svg');arrow.setAttribute('viewBox','0 0 16 16');arrow.setAttribute('aria-hidden','true');arrow.innerHTML='<path d="m4 6 4 4 4-4"/>';header.append(name,number,count,arrow);section.append(header);const panel=document.createElement('div');panel.className='day-panel'+(collapsedDays.has(date)?'':' open');panel.setAttribute('aria-hidden',collapsedDays.has(date));const inner=document.createElement('div');inner.className='day-inner';inner.inert=collapsedDays.has(date);panel.append(inner);section.append(panel);header.onclick=()=>{const open=collapsedDays.has(date);open?collapsedDays.delete(date):collapsedDays.add(date);header.setAttribute('aria-expanded',open);panel.classList.toggle('open',open);panel.setAttribute('aria-hidden',!open);inner.inert=!open};
- for(const task of entries)inner.append(row(task));
- const form=document.createElement('form');form.className='inline-add';const plus=document.createElement('span');plus.textContent='+';plus.setAttribute('aria-hidden','true');const input=document.createElement('input');input.placeholder='add something';input.setAttribute('aria-label','Add task for '+formatDate(date));input.dataset.day=date;input.value=inlineDrafts.get(date)||'';input.maxLength=500;input.oninput=()=>inlineDrafts.set(date,input.value);const button=document.createElement('button');button.type='submit';button.textContent='↵';button.setAttribute('aria-label','Save task for '+formatDate(date));form.append(plus,input,button);
- form.onsubmit=e=>{e.preventDefault();const title=input.value.trim();if(!title)return;tasks.push(captureTask(title,'This week',{day:date,bucket:bucket==='all'||bucket==='none'?'':bucket}));inlineDrafts.delete(date);save();render();document.querySelector(`.inline-add input[data-day="${date}"]`)?.focus();announce('Added to '+formatDate(date,{weekday:'long'})+'.')};inner.append(form);return section;
-}
-function render(){if(pointerReorder)endPointerReorder(false);refreshBuckets();renderTabs();$('h1').textContent=view;$('.days').hidden=true;
-const shown=activeTasks(tasks,view,null,bucket);$('.count').textContent=shown.length;const list=$('.tasks');list.replaceChildren();list.classList.toggle('weekly',view==='This week');$('.capture-wrap').hidden=view==='This week';
-if(view==='This week'){for(const date of weekDays())list.append(weeklyDay(date,shown.filter(t=>t.date===date)))}else for(const t of shown)list.append(row(t));
-if(!shown.length&&view!=='This week'){const empty=document.createElement('div');empty.className='empty';const img=document.createElement('img');img.src='/icon.png';img.alt='';const h=document.createElement('h2');h.textContent=view==='Today'?'A little breathing room.':'Let an idea land here.';const p=document.createElement('p');p.textContent='Add one thing below. Take it at your pace.';empty.append(img,h,p);list.append(empty)}renderHistory();if(view==='This week')requestAnimationFrame(layoutWeekTail);}
-function renderHistory(){$('.completed-section').hidden=!tasks.some(t=>t.completed);const history=completedTasks(tasks,$('#history-range').value,$('#from').value,$('#to').value,bucket);$('.completed-count').textContent=tasks.filter(t=>t.completed&&(bucket==='all'||(bucket==='none'?!t.bucket:t.bucket===bucket))).length;const target=$('.history');target.replaceChildren();let lastDay;for(const task of history){const key=task.completedAt?dayKey(task.completedAt):'unknown';if(key!==lastDay){target.append(groupLabel(key==='unknown'?'Earlier · date unavailable':key===dayKey()?'Today':formatDate(key)));lastDay=key}target.append(row(task,true))}if(!history.length){const msg=document.createElement('p');msg.className='history-empty';msg.textContent=$('#history-range').value==='custom'&&$('#from').value>$('#to').value?'Choose an end date on or after the start date.':'No completed tasks in this range. They’ll be here when you need them.';target.append(msg)}}
-$('.capture').onsubmit=e=>{e.preventDefault();const title=$('#new-task').value.trim();if(!title)return;tasks.unshift(captureTask(title,view,{dueDate:$('#new-date').value||null,bucket:$('#new-bucket').value.trim()}));$('#new-task').value='';$('#new-date').value='';$('.capture-details').hidden=true;$('.capture-options').setAttribute('aria-expanded','false');save();render();$('#new-task').focus();announce('Added. One thing at a time.')};$('.capture-options').onclick=()=>{const el=$('.capture-details');el.hidden=!el.hidden;$('.capture-options').setAttribute('aria-expanded',!el.hidden)};$('#bucket-filter').onchange=e=>{if(e.target.value==='__new__'){$('#bucket-filter').value=bucket;$('.new-category').hidden=false;$('.new-category input').focus();return}bucket=e.target.value;$('#new-bucket').value=bucket==='all'||bucket==='none'?'':bucket;render()};$('.disclosure').onclick=()=>{const el=$('.completed-panel');el.hidden=!el.hidden;$('.disclosure').setAttribute('aria-expanded',!el.hidden)};$('#history-range').onchange=()=>{$('.custom-dates').hidden=$('#history-range').value!=='custom';renderHistory()};for(const el of [$('#from'),$('#to')])el.onchange=renderHistory;$('#from').value=addDays(dayKey(),-6);$('#to').value=dayKey();$('.pin').onclick=()=>{const on=$('.pin').classList.toggle('active');$('.pin').setAttribute('aria-pressed',on);if(nativeData){window.webkit.messageHandlers.braino.postMessage({type:'pin',enabled:on});return}announce('Keep on top pins Braino above other windows in the Mac app. This is a browser preview.')};$('.status button').onclick=()=>{if(!lastUndo)return;if(lastUndo.kind==='delete'){if(!tasks.some(t=>t.id===lastUndo.task.id))tasks.splice(Math.min(lastUndo.index,tasks.length),0,lastUndo.task)}else if(lastUndo.kind==='move'){tasks=restoreTaskOrder(tasks,lastUndo.order,lastUndo.id,lastUndo.date)}else{const task=tasks.find(t=>t.id===lastUndo.id);if(task){task.completed=false;task.completedAt=null}}save();render();announce('Task restored.');lastUndo=null;$('.status button').hidden=true};$('#reset').onclick=()=>{for(const id of pending.values())clearTimeout(id);pending.clear();tasks=demo();lastUndo=null;expanded.clear();bucket='all';$('.status button').hidden=true;save();render();announce('Demo reset.')};$('#motion').onclick=()=>{const on=document.body.classList.toggle('reduce-motion');$('#motion').setAttribute('aria-pressed',on);$('#motion').textContent=on?'Motion reduced':'Reduce motion'};document.addEventListener('keydown',e=>{if(e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey&&e.code==='Space'){e.preventDefault();focusCapture()}});$('#history-range').value='week';save();render();
-
-$('.new-category').onsubmit=e=>{e.preventDefault();const input=$('.new-category input'),name=input.value.trim();if(!name)return;const existing=[...customCategories,...tasks.map(t=>t.bucket)].find(c=>c&&c.toLocaleLowerCase()===name.toLocaleLowerCase());bucket=existing||name;if(!existing)customCategories.push(name);if(nativeData){window.webkit.messageHandlers.braino.postMessage({type:'categories',categories:customCategories})}else{try{localStorage.setItem('braino-preview-categories',JSON.stringify(customCategories))}catch{}}$('#new-bucket').value=bucket;input.value='';$('.new-category').hidden=true;render();announce('Category ready. New tasks will go into '+bucket+'.')};$('.cancel-category').onclick=()=>{$('.new-category').hidden=true;$('.new-category input').value='';$('#bucket-filter').focus()};$('.new-category input').onkeydown=e=>{if(e.key==='Escape'){$('.cancel-category').click()}};
-
-$('#capture-category').onchange=e=>{$('#new-bucket').value=e.target.value};
-
-function closeCategories(){const menu=$('.category-menu');menu.hidden=true;$('.category-trigger').setAttribute('aria-expanded','false')}
-function renderCategoryMenu(categories){
- $('.category-trigger span').textContent=bucket==='all'?'All':bucket==='none'?'Uncategorized':bucket;
- const menu=$('.category-menu');menu.replaceChildren();for(const [value,label] of [['all','All'],['none','Uncategorized'],...categories.map(c=>[c,c]),['__new__','＋ New category…']]){const button=document.createElement('button');button.type='button';button.textContent=label;button.setAttribute('role',value==='__new__'?'menuitem':'menuitemradio');if(value!=='__new__')button.setAttribute('aria-checked',bucket===value);button.onclick=()=>{closeCategories();$('#bucket-filter').value=value;$('#bucket-filter').dispatchEvent(new Event('change',{bubbles:true}))};menu.append(button)}
-}
-$('.category-trigger').onclick=()=>{const open=$('.category-menu').hidden;$('.category-menu').hidden=!open;$('.category-trigger').setAttribute('aria-expanded',open);if(open)$('.category-menu button')?.focus()};
-$('.category-menu').onkeydown=e=>{const items=[...$('.category-menu').querySelectorAll('button')];if(e.key==='Escape'){closeCategories();$('.category-trigger').focus()}if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();const index=items.indexOf(document.activeElement);items[(index+(e.key==='ArrowDown'?1:-1)+items.length)%items.length].focus()}};
-document.addEventListener('click',e=>{if(!e.target.closest('.bucket-filter'))closeCategories()});
-function focusCapture(){$('.capture-details').hidden=true;$('.capture-options').setAttribute('aria-expanded','false');if(view==='This week'&&collapsedDays.has(dayKey()))document.querySelector(`.day-heading[data-day="${dayKey()}"]`)?.click();const input=view==='This week'?document.querySelector(`.inline-add input[data-day="${dayKey()}"]`):$('#new-task');input?.focus({preventScroll:view!=='This week'})}
-window.addEventListener('focus',focusCapture);requestAnimationFrame(focusCapture);
-
-function deleteTask(task){const index=tasks.findIndex(t=>t.id===task.id);if(index<0)return;if(pending.has(task.id)){clearTimeout(pending.get(task.id));pending.delete(task.id)}lastUndo={kind:'delete',task:structuredClone(task),index};tasks.splice(index,1);save();render();$('.status button').hidden=false;announce('Task deleted. Undo to restore.')}
-
-function layoutWeekTail(){const list=$('.tasks.weekly'),today=list?.querySelector('.is-today');if(!list||!today)return;const previousScroll=list.scrollTop;list.style.setProperty('--week-tail','0px');const offset=today.getBoundingClientRect().top-list.getBoundingClientRect().top+list.scrollTop;const remainder=list.scrollHeight-offset;list.style.setProperty('--week-tail',Math.max(0,list.clientHeight-remainder)+'px');list.scrollTop=previousScroll}
-function anchorToday(){layoutWeekTail();const list=$('.tasks.weekly'),today=list?.querySelector('.is-today');if(list&&today)list.scrollTop+=today.getBoundingClientRect().top-list.getBoundingClientRect().top;}
-
-window.brainoFocusCapture=focusCapture;
-window.brainoSaveFailed=message=>{announce(message)};
-if(nativeData){$('.pin').classList.toggle('active',!!nativeData.floating);$('.pin').setAttribute('aria-pressed',!!nativeData.floating);window.webkit.messageHandlers.braino.postMessage({type:'ready'});if(nativeData.error)announce(nativeData.error)}
-
-if(nativeData){let queued=false;const reportLayout=()=>{if(queued)return;queued=true;requestAnimationFrame(()=>{queued=false;const height=$('.window').getBoundingClientRect().height+$('.status').getBoundingClientRect().height;window.webkit.messageHandlers.braino.postMessage({type:'layout',height})})};new ResizeObserver(reportLayout).observe($('.window'));new ResizeObserver(reportLayout).observe($('.status'));reportLayout()}
-
-function clearDropMarks(){for(const el of document.querySelectorAll('.drop-before,.drop-after,.day-drop'))el.classList.remove('drop-before','drop-after','day-drop')}
-function finishMove(id,options,animation={}){const source=tasks.find(t=>t.id===id);if(!source)return;const previous={kind:'move',id,order:tasks.map(t=>t.id),date:source.date};const result=moveTask(tasks,id,options);if(result===tasks)return;const before=animation.before||captureDragLayout();tasks=result;lastUndo=previous;save();render();animateDragLayout(before,animation.from?id:null);settleDraggedTask(id,animation.from);$('.status button').hidden=false;announce('Task moved.');clearDropMarks()}
-function autoScrollDrag(y){const list=$('.tasks');const rect=list.getBoundingClientRect();if(y<rect.top+30)list.scrollTop-=12;else if(y>rect.bottom-30)list.scrollTop+=12}
-function dragHandle(task,item){
- const handle=document.createElement('button');handle.type='button';handle.className='drag-handle';handle.draggable=false;handle.onpointerdown=e=>startPointerReorder(e,task,item,handle);handle.title='Drag to reorder · Option + ↑ / ↓';handle.setAttribute('aria-label','Move '+task.title);handle.innerHTML='<svg viewBox="0 0 12 20" aria-hidden="true"><path d="M4 5h.01M8 5h.01M4 10h.01M8 10h.01M4 15h.01M8 15h.01"/></svg>';
- handle.onkeydown=e=>{if(!e.altKey||!['ArrowUp','ArrowDown'].includes(e.key))return;e.preventDefault();const peers=activeTasks(tasks,view,null,bucket).filter(t=>view!=='This week'||t.date===task.date);const index=peers.findIndex(t=>t.id===task.id);const target=peers[index+(e.key==='ArrowDown'?1:-1)];if(target){finishMove(task.id,{targetId:target.id,after:e.key==='ArrowDown'});document.querySelector(`[data-id="${task.id}"] .drag-handle`)?.focus({preventScroll:true})}};
- return handle;
-}
-
-function dragLayoutKey(node){return node.classList.contains('week-day')?'day:'+node.querySelector('.day-heading').dataset.day:'task:'+node.dataset.id}
-function captureDragLayout(){
- const positions=new Map();for(const node of document.querySelectorAll('.tasks .week-day,.tasks .task:not(.is-dragging)')){const rect=node.getBoundingClientRect();positions.set(dragLayoutKey(node),{top:rect.top,left:rect.left})}return positions;
-}
-function animateDragLayout(before,skipId=null){
- if(reduce())return;
- const nodes=[...document.querySelectorAll('.tasks .week-day,.tasks .task:not(.is-dragging)')];
- for(const node of nodes)for(const animation of node.getAnimations())animation.cancel();
- const after=new Map(nodes.map(node=>[dragLayoutKey(node),node.getBoundingClientRect()]));
- for(const node of nodes){const key=dragLayoutKey(node),first=before.get(key),last=after.get(key);if(!first||!last||key==='task:'+skipId)continue;let dx=first.left-last.left,dy=first.top-last.top;
-  if(node.classList.contains('task')){const day=node.closest('.week-day');if(day){const parentKey=dragLayoutKey(day),oldParent=before.get(parentKey),newParent=after.get(parentKey);if(oldParent&&newParent){dx-=oldParent.left-newParent.left;dy-=oldParent.top-newParent.top}}}
-  if(Math.abs(dx)+Math.abs(dy)>0.5)node.animate([{transform:`translate(${dx}px,${dy}px)`},{transform:'translate(0,0)'}],{duration:240,easing:'cubic-bezier(.22,1,.36,1)'});
- }
-}
-function settleDraggedTask(id,from){
- const node=document.querySelector(`.tasks [data-id="${id}"]`);if(!node)return;
- if(!reduce()&&from){const to=node.getBoundingClientRect();node.animate([{transform:`translate(${from.left-to.left}px,${from.top-to.top}px) scale(${from.width/to.width})`,boxShadow:'0 10px 26px #26331b20'},{transform:'translate(0,0) scale(1)',boxShadow:'0 0 0 #26331b00'}],{duration:280,easing:'cubic-bezier(.2,.8,.2,1)'})}
- node.classList.add('just-placed');setTimeout(()=>node.classList.remove('just-placed'),650);
-}
-function makeDropGap(height){const gap=document.createElement('div');gap.className='reorder-placeholder';gap.style.height=height+'px';gap.setAttribute('aria-hidden','true');gap.innerHTML='<span class="drop-gap-dot"></span><span>Place here</span>';return gap}
-function pointInside(rect,x,y){return x>=rect.left&&x<=rect.right&&y>=rect.top&&y<=rect.bottom}
-function pointerDestination(x,y,id){
- const s=pointerReorder;if(!s)return null;
- // Hold a slot while the pointer sits in it; moving neighbors never makes it jitter.
- if(pointInside(s.gap.getBoundingClientRect(),x,y))return s.destination;
- const list=$('.tasks');if(!pointInside(list.getBoundingClientRect(),x,y))return null;
- let parent=list,day=null,date;
- if(view==='This week'){
-  day=[...list.querySelectorAll('.week-day')].find(node=>pointInside(node.getBoundingClientRect(),x,y));if(!day)return null;
-  date=day.querySelector('.day-heading').dataset.day;
-  const panel=day.querySelector('.day-panel');
-  if(!panel.classList.contains('open'))return {key:'day:'+date,parent:day,before:panel,node:day,options:{date}};
-  parent=day.querySelector('.day-inner');
- }
- const rows=[...parent.querySelectorAll(':scope > .task:not(.completed)')].filter(node=>node.dataset.id!==id);
- const next=rows.find(node=>{const rect=node.getBoundingClientRect();return y<rect.top+rect.height/2});
- const target=next||rows.at(-1);
- if(target){const after=!next;return {key:`${date||''}:${target.dataset.id}:${after}`,parent,before:after?target.nextSibling:target,node:target,options:{targetId:target.dataset.id,after,...(date?{date}:{})}}}
- if(day)return {key:'day:'+date,parent,before:parent.querySelector('.inline-add'),node:day,options:{date}};
- return null;
-}
-function updatePointerDrop(){
- const s=pointerReorder;if(!s?.active)return;
- const destination=pointerDestination(s.x,s.y,s.id);if(!destination)return;
- if(destination.key===s.slotKey)return;
- const before=captureDragLayout();clearDropMarks();s.destination=destination;s.slotKey=destination.key;
- destination.parent.insertBefore(s.gap,destination.before===s.gap?s.gap.nextSibling:destination.before);
- if(destination.node.classList.contains('week-day'))destination.node.classList.add('day-drop');
- animateDragLayout(before);
-}
-function endPointerReorder(commit){
- const s=pointerReorder;if(!s)return;
- const before=captureDragLayout(),from=s.ghost?.getBoundingClientRect();
- pointerReorder=null;cancelAnimationFrame(s.frame);s.ghost?.remove();s.gap?.remove();
- s.item.classList.remove('is-dragging');s.item.style.removeProperty('left');s.item.style.removeProperty('top');s.item.style.removeProperty('width');
- document.body.classList.remove('is-reordering');try{s.handle.releasePointerCapture(s.pointer)}catch{}draggedTaskId=null;clearDropMarks();
- if(commit&&s.active&&s.destination){if(s.destination.options.date)collapsedDays.delete(s.destination.options.date);finishMove(s.id,s.destination.options,{before,from})}
- else if(s.active){animateDragLayout(before,s.id);settleDraggedTask(s.id,from)}
-}
-function startPointerReorder(event,task,item,handle){
- if(event.button!==0||pending.has(task.id))return;event.preventDefault();handle.focus({preventScroll:true});
- const rect=item.getBoundingClientRect();const s={id:task.id,item,handle,pointer:event.pointerId,startX:event.clientX,startY:event.clientY,x:event.clientX,y:event.clientY,rect,active:false,destination:null,slotKey:'origin',frame:0};pointerReorder=s;handle.setPointerCapture(event.pointerId);
- handle.onpointermove=e=>{
-  if(pointerReorder!==s)return;s.x=e.clientX;s.y=e.clientY;
-  if(!s.active&&Math.hypot(s.x-s.startX,s.y-s.startY)>4){
-   s.active=true;draggedTaskId=task.id;s.ghost=item.cloneNode(true);s.ghost.classList.add('drag-preview');s.ghost.setAttribute('aria-hidden','true');s.ghost.inert=true;s.ghost.style.width=rect.width+'px';document.body.append(s.ghost);
-   const before=captureDragLayout();s.gap=makeDropGap(rect.height);item.parentNode.insertBefore(s.gap,item);
-   const list=$('.tasks'),listRect=list.getBoundingClientRect();item.style.left=rect.left-listRect.left+'px';item.style.top=rect.top-listRect.top+list.scrollTop+'px';item.style.width=rect.width+'px';item.classList.add('is-dragging');document.body.classList.add('is-reordering');animateDragLayout(before,task.id);
-   const tick=()=>{if(pointerReorder!==s||!s.active)return;autoScrollDrag(s.y);updatePointerDrop();s.frame=requestAnimationFrame(tick)};s.frame=requestAnimationFrame(tick);
+const editDrafts = new Map(),
+  inlineDrafts = new Map(),
+  notesOpen = new Set(),
+  collapsedDays = new Set();
+const reduce = () =>
+  matchMedia('(prefers-reduced-motion: reduce)').matches || document.body.classList.contains('reduce-motion');
+const save = () => {
+  if (nativeData) {
+    if (nativeData.readOnly) {
+      announce('Tasks could not be loaded. Reopen Braino before editing.');
+      return;
+    }
+    window.webkit.messageHandlers.braino.postMessage({ type: 'save', tasks });
+    return;
   }
-  if(s.active){s.ghost.style.left=rect.left+(s.x-s.startX)+'px';s.ghost.style.top=rect.top+(s.y-s.startY)+'px';updatePointerDrop()}
- };
- handle.onpointerup=()=>endPointerReorder(true);handle.onpointercancel=()=>endPointerReorder(false);handle.onlostpointercapture=()=>{if(pointerReorder===s)endPointerReorder(false)};
+  try {
+    localStorage.setItem(key, JSON.stringify(tasks));
+  } catch {
+    announce('Storage unavailable. Changes last for this visit.');
+  }
+};
+const announce = (text) => {
+  $('.status span').textContent = text;
+};
+const formatDate = (key, options = { weekday: 'long', month: 'short', day: 'numeric' }) =>
+  new Intl.DateTimeFormat(undefined, options).format(parseDay(key));
+function option(value, label) {
+  const o = document.createElement('option');
+  o.value = value;
+  o.textContent = label;
+  return o;
 }
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&pointerReorder){e.preventDefault();endPointerReorder(false)}});
+function refreshBuckets() {
+  const categories = [
+    ...new Set([...customCategories, ...tasks.map((t) => t.bucket).filter(Boolean)]),
+  ].sort();
+  const filter = $('#bucket-filter');
+  filter.replaceChildren(
+    option('all', 'All'),
+    option('none', 'Uncategorized'),
+    ...categories.map((c) => option(c, c)),
+    option('__new__', '＋ New category…'),
+  );
+  if (bucket !== 'all' && bucket !== 'none' && !categories.includes(bucket)) bucket = 'all';
+  filter.value = bucket;
+  $('#categories').replaceChildren(...categories.map((c) => option(c, c)));
+  const captureCategory = $('#capture-category');
+  captureCategory.replaceChildren(option('', 'No category'), ...categories.map((c) => option(c, c)));
+  captureCategory.value = $('#new-bucket').value;
+  renderCategoryMenu(categories);
+}
+function complete(task) {
+  if (pending.has(task.id)) return;
+  if (task.completed) {
+    Object.assign(task, toggleTask(task));
+    save();
+    render();
+    announce('Task reopened.');
+    return;
+  }
+  const finish = () => {
+    pending.delete(task.id);
+    if (!tasks.includes(task)) return;
+    task.completed = true;
+    task.completedAt = new Date().toISOString();
+    save();
+    lastUndo = { kind: 'complete', id: task.id };
+    render();
+    $('.status button').hidden = false;
+    announce('A little lighter. Task completed.');
+    $('.tasks .check, #new-task')?.focus({ preventScroll: true });
+  };
+  if (reduce()) {
+    finish();
+    return;
+  }
+  const row = document.querySelector(`[data-id="${task.id}"]`);
+  row?.classList.add('finishing');
+  row?.querySelector('.check')?.setAttribute('disabled', '');
+  pending.set(task.id, setTimeout(finish, 480));
+  setTimeout(() => document.querySelector(`[data-id="${task.id}"]`)?.classList.add('leaving'), 340);
+}
+function labelled(label, control) {
+  const el = document.createElement('label');
+  el.append(document.createTextNode(label), control);
+  return el;
+}
+function row(task, history = false) {
+  const item = document.createElement('article');
+  item.className = 'task' + (history ? ' completed' : '') + (pending.has(task.id) ? ' finishing' : '');
+  item.dataset.id = task.id;
+  const check = document.createElement('button');
+  check.className = 'check';
+  check.disabled = pending.has(task.id);
+  check.append(svg('check'));
+  check.setAttribute('aria-label', (history ? 'Reopen ' : 'Complete ') + task.title);
+  check.onclick = () => complete(task);
+  const body = document.createElement('div');
+  body.className = 'taskbody';
+  const wrap = document.createElement('span');
+  wrap.className = 'title-wrap';
+  const title = document.createElement('textarea');
+  title.className = 'title inline-title';
+  title.value = task.title;
+  title.rows = 1;
+  title.setAttribute('aria-label', 'Task title for ' + task.title);
+  let originalTitle = task.title;
+  const sizeTitle = () => {
+    title.style.height = 'auto';
+    title.style.height = Math.max(20, title.scrollHeight) + 'px';
+  };
+  title.onfocus = () => (originalTitle = task.title);
+  title.oninput = () => {
+    task.title = title.value;
+    save();
+    sizeTitle();
+  };
+  title.onblur = () => {
+    task.title = title.value.trim() || originalTitle;
+    title.value = task.title;
+    save();
+    sizeTitle();
+  };
+  title.onkeydown = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      title.blur();
+    }
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      title.value = originalTitle;
+      task.title = originalTitle;
+      save();
+      title.blur();
+    }
+  };
+  requestAnimationFrame(sizeTitle);
+  const scratch = document.createElement('span');
+  scratch.className = 'scratch';
+  wrap.append(title, scratch);
+  body.append(wrap);
+  let noteDisclosure = null;
+  if (task.notes && !expanded.has(task.id)) {
+    const panel = document.createElement('div');
+    panel.className = 'notes-panel' + (notesOpen.has(task.id) ? ' open' : '');
+    panel.setAttribute('aria-hidden', !notesOpen.has(task.id));
+    const inner = document.createElement('div');
+    inner.className = 'notes-inner';
+    inner.inert = !notesOpen.has(task.id);
+    const note = document.createElement('textarea');
+    note.className = 'inline-note';
+    note.value = task.notes;
+    note.rows = 1;
+    note.placeholder = 'Add a note…';
+    note.setAttribute('aria-label', 'Note for ' + task.title);
+    let original = task.notes;
+    const sizeNote = () => {
+      note.style.height = 'auto';
+      note.style.height = Math.max(19, note.scrollHeight) + 'px';
+    };
+    note.onfocus = () => {
+      original = task.notes;
+      sizeNote();
+    };
+    note.oninput = () => {
+      task.notes = note.value;
+      save();
+      sizeNote();
+    };
+    note.onblur = () => {
+      if (task.notes !== original) announce('Note saved.');
+    };
+    note.onkeydown = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+        e.preventDefault();
+        note.blur();
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        task.notes = original;
+        note.value = original;
+        save();
+        sizeNote();
+        note.blur();
+      }
+    };
+    inner.append(note);
+    requestAnimationFrame(sizeNote);
+    panel.append(inner);
+    body.append(panel);
+    noteDisclosure = document.createElement('button');
+    noteDisclosure.className = 'note-toggle';
+    noteDisclosure.title = notesOpen.has(task.id) ? 'Hide notes' : 'Show notes';
+    noteDisclosure.setAttribute('aria-expanded', notesOpen.has(task.id));
+    noteDisclosure.setAttribute('aria-label', 'Notes for ' + task.title);
+    noteDisclosure.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>';
+    noteDisclosure.onclick = () => {
+      const open = !notesOpen.has(task.id);
+      open ? notesOpen.add(task.id) : notesOpen.delete(task.id);
+      noteDisclosure.setAttribute('aria-expanded', open);
+      noteDisclosure.title = open ? 'Hide notes' : 'Show notes';
+      panel.classList.toggle('open', open);
+      panel.setAttribute('aria-hidden', !open);
+      inner.inert = !open;
+    };
+  }
+  const meta = [];
+  if (task.dueDate) meta.push('Due ' + formatDate(task.dueDate, { month: 'short', day: 'numeric' }));
+  if (task.bucket) meta.push(task.bucket);
+  if (history)
+    meta.push(
+      task.completedAt
+        ? formatDate(dayKey(task.completedAt), { month: 'short', day: 'numeric' })
+        : 'Completion date unavailable',
+    );
+  if (meta.length) {
+    const m = document.createElement('div');
+    m.className = 'meta';
+    m.textContent = meta.join(' · ');
+    body.append(m);
+  }
+  if (expanded.has(task.id)) {
+    if (!editDrafts.has(task.id))
+      editDrafts.set(task.id, {
+        title: task.title,
+        notes: task.notes,
+        date: task.date || '',
+        dueDate: task.dueDate || '',
+        bucket: task.bucket,
+      });
+    const draft = editDrafts.get(task.id),
+      detail = document.createElement('form');
+    detail.className = 'task-details';
+
+    const note = document.createElement('textarea');
+    note.value = draft.notes;
+    note.placeholder = 'Add a little context…';
+    note.rows = 2;
+    note.oninput = () => (draft.notes = note.value);
+    const date = document.createElement('input');
+    date.type = 'date';
+    date.value = draft.dueDate;
+    date.oninput = () => (draft.dueDate = date.value);
+    const category = document.createElement('input');
+    category.setAttribute('list', 'categories');
+    category.placeholder = 'None';
+    category.maxLength = 40;
+    category.value = draft.bucket;
+    category.oninput = () => (draft.bucket = category.value);
+    const grid = document.createElement('div');
+    grid.className = 'detail-grid';
+    grid.append(labelled('Due date · optional', date), labelled('Category', category));
+    const actions = document.createElement('div');
+    actions.className = 'edit-actions';
+    const someday = document.createElement('button');
+    someday.type = 'button';
+    someday.className = 'someday-button';
+    someday.textContent = 'Clear due date';
+    someday.onclick = () => {
+      draft.dueDate = '';
+      date.value = '';
+    };
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'cancel-edit';
+    cancel.textContent = 'Cancel';
+    cancel.onclick = () => {
+      editDrafts.delete(task.id);
+      expanded.delete(task.id);
+      render();
+    };
+    const submit = document.createElement('button');
+    submit.className = 'save-edit';
+    submit.type = 'submit';
+    submit.textContent = 'Save';
+    detail.onsubmit = (e) => {
+      e.preventDefault();
+      Object.assign(task, {
+        notes: draft.notes,
+        dueDate: draft.dueDate || null,
+        bucket: draft.bucket.trim(),
+      });
+      save();
+      editDrafts.delete(task.id);
+      expanded.delete(task.id);
+      render();
+      announce('Changes saved.');
+    };
+    detail.onkeydown = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+        e.preventDefault();
+        detail.requestSubmit();
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        cancel.click();
+      }
+    };
+    actions.append(someday, cancel, submit);
+    detail.append(labelled('Notes', note), grid, actions);
+    body.append(detail);
+  }
+  const more = document.createElement('button');
+  more.className = 'more';
+  more.append(svg('more'));
+  more.setAttribute('aria-label', 'Edit ' + task.title);
+  more.setAttribute('aria-expanded', expanded.has(task.id));
+  more.onclick = () => {
+    expanded.has(task.id) ? expanded.delete(task.id) : expanded.add(task.id);
+    render();
+  };
+  const controls = document.createElement('div');
+  controls.className = 'task-actions';
+  if (noteDisclosure) controls.append(noteDisclosure);
+  controls.append(more);
+  const remove = document.createElement('button');
+  remove.className = 'delete-task';
+  remove.type = 'button';
+  remove.title = 'Delete task';
+  remove.setAttribute('aria-label', 'Delete ' + task.title);
+  remove.innerHTML =
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"/></svg>';
+  remove.onclick = () => deleteTask(task);
+  controls.append(remove);
+  if (!history) {
+    item.append(dragHandle(task, item));
+  }
+  item.append(check, body, controls);
+  return item;
+}
+function groupLabel(text, secondary) {
+  const el = document.createElement('div');
+  el.className = 'group-label';
+  el.textContent = text;
+  if (secondary) {
+    const span = document.createElement('span');
+    span.textContent = secondary;
+    el.append(span);
+  }
+  return el;
+}
+function updatePill() {
+  const nav = $('nav'),
+    active = nav.querySelector('.active'),
+    highlight = nav.querySelector('.pill-highlight');
+  if (!active || !highlight) return;
+  highlight.style.width = active.offsetWidth + 'px';
+  highlight.style.height = active.offsetHeight + 'px';
+  highlight.style.transform = `translate3d(${active.offsetLeft}px,${active.offsetTop}px,0)`;
+}
+function renderTabs() {
+  const nav = $('nav');
+  if (!nav.children.length) {
+    const highlight = document.createElement('span');
+    highlight.className = 'pill-highlight';
+    highlight.setAttribute('aria-hidden', 'true');
+    nav.append(highlight);
+    for (const [name, icon] of [
+      ['Today', 'sun'],
+      ['This week', 'week'],
+      ['Someday', 'someday'],
+    ]) {
+      const b = document.createElement('button');
+      b.dataset.view = name;
+      b.append(svg(icon), document.createTextNode(name));
+      b.onclick = () => {
+        if (view === name) return;
+        const oldHeight = $('.view-content').getBoundingClientRect().height;
+        view = name;
+        day = null;
+        $('.capture-details').hidden = true;
+        $('.capture-options').setAttribute('aria-expanded', 'false');
+        render();
+        if (view === 'This week') requestAnimationFrame(() => anchorToday());
+        if (!reduce()) {
+          $('.view-content')
+            .getAnimations()
+            .forEach((a) => a.cancel());
+          $('.view-content').animate(
+            [
+              { opacity: 0, transform: 'translateY(5px)', height: oldHeight + 'px' },
+              {
+                opacity: 1,
+                transform: 'translateY(0)',
+                height: $('.view-content').getBoundingClientRect().height + 'px',
+              },
+            ],
+            { duration: 260, easing: 'cubic-bezier(.22,1,.36,1)' },
+          );
+        }
+      };
+      nav.append(b);
+    }
+    new ResizeObserver(updatePill).observe(nav);
+  }
+  for (const b of nav.querySelectorAll('button')) {
+    b.classList.toggle('active', b.dataset.view === view);
+    b.setAttribute('aria-pressed', b.dataset.view === view);
+  }
+  updatePill();
+  requestAnimationFrame(() => nav.classList.add('ready'));
+}
+function weeklyDay(date, entries) {
+  const section = document.createElement('section');
+  section.className = 'week-day' + (date === dayKey() ? ' is-today' : '');
+  section.setAttribute('aria-label', formatDate(date));
+  const header = document.createElement('button');
+  header.type = 'button';
+  header.className = 'week-heading day-heading';
+  header.dataset.day = date;
+  header.setAttribute('aria-label', formatDate(date));
+  header.setAttribute('aria-expanded', !collapsedDays.has(date));
+  const name = document.createElement('strong');
+  name.textContent = date === dayKey() ? 'Today' : formatDate(date, { weekday: 'long' });
+  const number = document.createElement('span');
+  number.textContent = formatDate(date, { month: 'short', day: 'numeric' });
+  const count = document.createElement('span');
+  count.className = 'day-count';
+  count.textContent = entries.length;
+  const arrow = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  arrow.setAttribute('viewBox', '0 0 16 16');
+  arrow.setAttribute('aria-hidden', 'true');
+  arrow.innerHTML = '<path d="m4 6 4 4 4-4"/>';
+  header.append(name, number, count, arrow);
+  section.append(header);
+  const panel = document.createElement('div');
+  panel.className = 'day-panel' + (collapsedDays.has(date) ? '' : ' open');
+  panel.setAttribute('aria-hidden', collapsedDays.has(date));
+  const inner = document.createElement('div');
+  inner.className = 'day-inner';
+  inner.inert = collapsedDays.has(date);
+  panel.append(inner);
+  section.append(panel);
+  header.onclick = () => {
+    const open = collapsedDays.has(date);
+    open ? collapsedDays.delete(date) : collapsedDays.add(date);
+    header.setAttribute('aria-expanded', open);
+    panel.classList.toggle('open', open);
+    panel.setAttribute('aria-hidden', !open);
+    inner.inert = !open;
+  };
+  for (const task of entries) inner.append(row(task));
+  const form = document.createElement('form');
+  form.className = 'inline-add';
+  const plus = document.createElement('span');
+  plus.textContent = '+';
+  plus.setAttribute('aria-hidden', 'true');
+  const input = document.createElement('input');
+  input.placeholder = 'add something';
+  input.setAttribute('aria-label', 'Add task for ' + formatDate(date));
+  input.dataset.day = date;
+  input.value = inlineDrafts.get(date) || '';
+  input.maxLength = 500;
+  input.oninput = () => inlineDrafts.set(date, input.value);
+  const button = document.createElement('button');
+  button.type = 'submit';
+  button.textContent = '↵';
+  button.setAttribute('aria-label', 'Save task for ' + formatDate(date));
+  form.append(plus, input, button);
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const title = input.value.trim();
+    if (!title) return;
+    tasks.push(
+      captureTask(title, 'This week', {
+        day: date,
+        bucket: bucket === 'all' || bucket === 'none' ? '' : bucket,
+      }),
+    );
+    inlineDrafts.delete(date);
+    save();
+    render();
+    document.querySelector(`.inline-add input[data-day="${date}"]`)?.focus();
+    announce('Added to ' + formatDate(date, { weekday: 'long' }) + '.');
+  };
+  inner.append(form);
+  return section;
+}
+function render() {
+  if (pointerReorder) endPointerReorder(false);
+  refreshBuckets();
+  renderTabs();
+  $('h1').textContent = view;
+  $('.days').hidden = true;
+  const shown = activeTasks(tasks, view, null, bucket);
+  $('.count').textContent = shown.length;
+  const list = $('.tasks');
+  list.replaceChildren();
+  list.classList.toggle('weekly', view === 'This week');
+  $('.capture-wrap').hidden = view === 'This week';
+  if (view === 'This week') {
+    for (const date of weekDays())
+      list.append(
+        weeklyDay(
+          date,
+          shown.filter((t) => t.date === date),
+        ),
+      );
+  } else for (const t of shown) list.append(row(t));
+  if (!shown.length && view !== 'This week') {
+    const empty = document.createElement('div');
+    empty.className = 'empty';
+    const img = document.createElement('img');
+    img.src = '/icon.png';
+    img.alt = '';
+    const h = document.createElement('h2');
+    h.textContent = view === 'Today' ? 'A little breathing room.' : 'Let an idea land here.';
+    const p = document.createElement('p');
+    p.textContent = 'Add one thing below. Take it at your pace.';
+    empty.append(img, h, p);
+    list.append(empty);
+  }
+  renderHistory();
+  if (view === 'This week') requestAnimationFrame(layoutWeekTail);
+}
+function renderHistory() {
+  $('.completed-section').hidden = !tasks.some((t) => t.completed);
+  const history = completedTasks(tasks, $('#history-range').value, $('#from').value, $('#to').value, bucket);
+  $('.completed-count').textContent = tasks.filter(
+    (t) => t.completed && (bucket === 'all' || (bucket === 'none' ? !t.bucket : t.bucket === bucket)),
+  ).length;
+  const target = $('.history');
+  target.replaceChildren();
+  let lastDay;
+  for (const task of history) {
+    const key = task.completedAt ? dayKey(task.completedAt) : 'unknown';
+    if (key !== lastDay) {
+      target.append(
+        groupLabel(
+          key === 'unknown' ? 'Earlier · date unavailable' : key === dayKey() ? 'Today' : formatDate(key),
+        ),
+      );
+      lastDay = key;
+    }
+    target.append(row(task, true));
+  }
+  if (!history.length) {
+    const msg = document.createElement('p');
+    msg.className = 'history-empty';
+    msg.textContent =
+      $('#history-range').value === 'custom' && $('#from').value > $('#to').value
+        ? 'Choose an end date on or after the start date.'
+        : 'No completed tasks in this range. They’ll be here when you need them.';
+    target.append(msg);
+  }
+}
+$('.capture').onsubmit = (e) => {
+  e.preventDefault();
+  const title = $('#new-task').value.trim();
+  if (!title) return;
+  tasks.unshift(
+    captureTask(title, view, {
+      dueDate: $('#new-date').value || null,
+      bucket: $('#new-bucket').value.trim(),
+    }),
+  );
+  $('#new-task').value = '';
+  $('#new-date').value = '';
+  $('.capture-details').hidden = true;
+  $('.capture-options').setAttribute('aria-expanded', 'false');
+  save();
+  render();
+  $('#new-task').focus();
+  announce('Added. One thing at a time.');
+};
+$('.capture-options').onclick = () => {
+  const el = $('.capture-details');
+  el.hidden = !el.hidden;
+  $('.capture-options').setAttribute('aria-expanded', !el.hidden);
+};
+$('#bucket-filter').onchange = (e) => {
+  if (e.target.value === '__new__') {
+    $('#bucket-filter').value = bucket;
+    $('.new-category').hidden = false;
+    $('.new-category input').focus();
+    return;
+  }
+  bucket = e.target.value;
+  $('#new-bucket').value = bucket === 'all' || bucket === 'none' ? '' : bucket;
+  render();
+};
+$('.disclosure').onclick = () => {
+  const el = $('.completed-panel');
+  el.hidden = !el.hidden;
+  $('.disclosure').setAttribute('aria-expanded', !el.hidden);
+};
+$('#history-range').onchange = () => {
+  $('.custom-dates').hidden = $('#history-range').value !== 'custom';
+  renderHistory();
+};
+for (const el of [$('#from'), $('#to')]) el.onchange = renderHistory;
+$('#from').value = addDays(dayKey(), -6);
+$('#to').value = dayKey();
+$('.pin').onclick = () => {
+  const on = $('.pin').classList.toggle('active');
+  $('.pin').setAttribute('aria-pressed', on);
+  if (nativeData) {
+    window.webkit.messageHandlers.braino.postMessage({ type: 'pin', enabled: on });
+    return;
+  }
+  announce('Keep on top pins Braino above other windows in the Mac app. This is a browser preview.');
+};
+$('.status button').onclick = () => {
+  if (!lastUndo) return;
+  if (lastUndo.kind === 'delete') {
+    if (!tasks.some((t) => t.id === lastUndo.task.id))
+      tasks.splice(Math.min(lastUndo.index, tasks.length), 0, lastUndo.task);
+  } else if (lastUndo.kind === 'move') {
+    tasks = restoreTaskOrder(tasks, lastUndo.order, lastUndo.id, lastUndo.date);
+  } else {
+    const task = tasks.find((t) => t.id === lastUndo.id);
+    if (task) {
+      task.completed = false;
+      task.completedAt = null;
+    }
+  }
+  save();
+  render();
+  announce('Task restored.');
+  lastUndo = null;
+  $('.status button').hidden = true;
+};
+$('#reset').onclick = () => {
+  for (const id of pending.values()) clearTimeout(id);
+  pending.clear();
+  tasks = demo();
+  lastUndo = null;
+  expanded.clear();
+  bucket = 'all';
+  $('.status button').hidden = true;
+  save();
+  render();
+  announce('Demo reset.');
+};
+$('#motion').onclick = () => {
+  const on = document.body.classList.toggle('reduce-motion');
+  $('#motion').setAttribute('aria-pressed', on);
+  $('#motion').textContent = on ? 'Motion reduced' : 'Reduce motion';
+};
+document.addEventListener('keydown', (e) => {
+  if (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && e.code === 'Space') {
+    e.preventDefault();
+    focusCapture();
+  }
+});
+$('#history-range').value = 'week';
+save();
+render();
+
+$('.new-category').onsubmit = (e) => {
+  e.preventDefault();
+  const input = $('.new-category input'),
+    name = input.value.trim();
+  if (!name) return;
+  const existing = [...customCategories, ...tasks.map((t) => t.bucket)].find(
+    (c) => c && c.toLocaleLowerCase() === name.toLocaleLowerCase(),
+  );
+  bucket = existing || name;
+  if (!existing) customCategories.push(name);
+  if (nativeData) {
+    window.webkit.messageHandlers.braino.postMessage({ type: 'categories', categories: customCategories });
+  } else {
+    try {
+      localStorage.setItem('braino-preview-categories', JSON.stringify(customCategories));
+    } catch {}
+  }
+  $('#new-bucket').value = bucket;
+  input.value = '';
+  $('.new-category').hidden = true;
+  render();
+  announce('Category ready. New tasks will go into ' + bucket + '.');
+};
+$('.cancel-category').onclick = () => {
+  $('.new-category').hidden = true;
+  $('.new-category input').value = '';
+  $('#bucket-filter').focus();
+};
+$('.new-category input').onkeydown = (e) => {
+  if (e.key === 'Escape') {
+    $('.cancel-category').click();
+  }
+};
+
+$('#capture-category').onchange = (e) => {
+  $('#new-bucket').value = e.target.value;
+};
+
+function closeCategories() {
+  const menu = $('.category-menu');
+  menu.hidden = true;
+  $('.category-trigger').setAttribute('aria-expanded', 'false');
+}
+function renderCategoryMenu(categories) {
+  $('.category-trigger span').textContent =
+    bucket === 'all' ? 'All' : bucket === 'none' ? 'Uncategorized' : bucket;
+  const menu = $('.category-menu');
+  menu.replaceChildren();
+  for (const [value, label] of [
+    ['all', 'All'],
+    ['none', 'Uncategorized'],
+    ...categories.map((c) => [c, c]),
+    ['__new__', '＋ New category…'],
+  ]) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = label;
+    button.setAttribute('role', value === '__new__' ? 'menuitem' : 'menuitemradio');
+    if (value !== '__new__') button.setAttribute('aria-checked', bucket === value);
+    button.onclick = () => {
+      closeCategories();
+      $('#bucket-filter').value = value;
+      $('#bucket-filter').dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    menu.append(button);
+  }
+}
+$('.category-trigger').onclick = () => {
+  const open = $('.category-menu').hidden;
+  $('.category-menu').hidden = !open;
+  $('.category-trigger').setAttribute('aria-expanded', open);
+  if (open) $('.category-menu button')?.focus();
+};
+$('.category-menu').onkeydown = (e) => {
+  const items = [...$('.category-menu').querySelectorAll('button')];
+  if (e.key === 'Escape') {
+    closeCategories();
+    $('.category-trigger').focus();
+  }
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    const index = items.indexOf(document.activeElement);
+    items[(index + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+  }
+};
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.bucket-filter')) closeCategories();
+});
+function focusCapture() {
+  $('.capture-details').hidden = true;
+  $('.capture-options').setAttribute('aria-expanded', 'false');
+  if (view === 'This week' && collapsedDays.has(dayKey()))
+    document.querySelector(`.day-heading[data-day="${dayKey()}"]`)?.click();
+  const input =
+    view === 'This week'
+      ? document.querySelector(`.inline-add input[data-day="${dayKey()}"]`)
+      : $('#new-task');
+  input?.focus({ preventScroll: view !== 'This week' });
+}
+window.addEventListener('focus', focusCapture);
+requestAnimationFrame(focusCapture);
+
+function deleteTask(task) {
+  const index = tasks.findIndex((t) => t.id === task.id);
+  if (index < 0) return;
+  if (pending.has(task.id)) {
+    clearTimeout(pending.get(task.id));
+    pending.delete(task.id);
+  }
+  lastUndo = { kind: 'delete', task: structuredClone(task), index };
+  tasks.splice(index, 1);
+  save();
+  render();
+  $('.status button').hidden = false;
+  announce('Task deleted. Undo to restore.');
+}
+
+function layoutWeekTail() {
+  const list = $('.tasks.weekly'),
+    today = list?.querySelector('.is-today');
+  if (!list || !today) return;
+  const previousScroll = list.scrollTop;
+  list.style.setProperty('--week-tail', '0px');
+  const offset = today.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop;
+  const remainder = list.scrollHeight - offset;
+  list.style.setProperty('--week-tail', Math.max(0, list.clientHeight - remainder) + 'px');
+  list.scrollTop = previousScroll;
+}
+function anchorToday() {
+  layoutWeekTail();
+  const list = $('.tasks.weekly'),
+    today = list?.querySelector('.is-today');
+  if (list && today) list.scrollTop += today.getBoundingClientRect().top - list.getBoundingClientRect().top;
+}
+
+window.brainoFocusCapture = focusCapture;
+window.brainoSaveFailed = (message) => {
+  announce(message);
+};
+if (nativeData) {
+  $('.pin').classList.toggle('active', !!nativeData.floating);
+  $('.pin').setAttribute('aria-pressed', !!nativeData.floating);
+  window.webkit.messageHandlers.braino.postMessage({ type: 'ready' });
+  if (nativeData.error) announce(nativeData.error);
+}
+
+if (nativeData) {
+  let queued = false;
+  const reportLayout = () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      const height =
+        $('.window').getBoundingClientRect().height + $('.status').getBoundingClientRect().height;
+      window.webkit.messageHandlers.braino.postMessage({ type: 'layout', height });
+    });
+  };
+  new ResizeObserver(reportLayout).observe($('.window'));
+  new ResizeObserver(reportLayout).observe($('.status'));
+  reportLayout();
+}
+
+function clearDropMarks() {
+  for (const el of document.querySelectorAll('.drop-before,.drop-after,.day-drop'))
+    el.classList.remove('drop-before', 'drop-after', 'day-drop');
+}
+function finishMove(id, options, animation = {}) {
+  const source = tasks.find((t) => t.id === id);
+  if (!source) return;
+  const previous = { kind: 'move', id, order: tasks.map((t) => t.id), date: source.date };
+  const result = moveTask(tasks, id, options);
+  if (result === tasks) return;
+  const before = animation.before || captureDragLayout();
+  tasks = result;
+  lastUndo = previous;
+  save();
+  render();
+  animateDragLayout(before, animation.from ? id : null);
+  settleDraggedTask(id, animation.from);
+  $('.status button').hidden = false;
+  announce('Task moved.');
+  clearDropMarks();
+}
+function autoScrollDrag(y) {
+  const list = $('.tasks');
+  const rect = list.getBoundingClientRect();
+  if (y < rect.top + 30) list.scrollTop -= 12;
+  else if (y > rect.bottom - 30) list.scrollTop += 12;
+}
+function dragHandle(task, item) {
+  const handle = document.createElement('button');
+  handle.type = 'button';
+  handle.className = 'drag-handle';
+  handle.draggable = false;
+  handle.onpointerdown = (e) => startPointerReorder(e, task, item, handle);
+  handle.title = 'Drag to reorder · Option + ↑ / ↓';
+  handle.setAttribute('aria-label', 'Move ' + task.title);
+  handle.innerHTML =
+    '<svg viewBox="0 0 12 20" aria-hidden="true"><path d="M4 5h.01M8 5h.01M4 10h.01M8 10h.01M4 15h.01M8 15h.01"/></svg>';
+  handle.onkeydown = (e) => {
+    if (!e.altKey || !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
+    e.preventDefault();
+    const peers = activeTasks(tasks, view, null, bucket).filter(
+      (t) => view !== 'This week' || t.date === task.date,
+    );
+    const index = peers.findIndex((t) => t.id === task.id);
+    const target = peers[index + (e.key === 'ArrowDown' ? 1 : -1)];
+    if (target) {
+      finishMove(task.id, { targetId: target.id, after: e.key === 'ArrowDown' });
+      document.querySelector(`[data-id="${task.id}"] .drag-handle`)?.focus({ preventScroll: true });
+    }
+  };
+  return handle;
+}
+
+function dragLayoutKey(node) {
+  return node.classList.contains('week-day')
+    ? 'day:' + node.querySelector('.day-heading').dataset.day
+    : 'task:' + node.dataset.id;
+}
+function captureDragLayout() {
+  const positions = new Map();
+  for (const node of document.querySelectorAll('.tasks .week-day,.tasks .task:not(.is-dragging)')) {
+    const rect = node.getBoundingClientRect();
+    positions.set(dragLayoutKey(node), { top: rect.top, left: rect.left });
+  }
+  return positions;
+}
+function animateDragLayout(before, skipId = null) {
+  if (reduce()) return;
+  const nodes = [...document.querySelectorAll('.tasks .week-day,.tasks .task:not(.is-dragging)')];
+  for (const node of nodes) for (const animation of node.getAnimations()) animation.cancel();
+  const after = new Map(nodes.map((node) => [dragLayoutKey(node), node.getBoundingClientRect()]));
+  for (const node of nodes) {
+    const key = dragLayoutKey(node),
+      first = before.get(key),
+      last = after.get(key);
+    if (!first || !last || key === 'task:' + skipId) continue;
+    let dx = first.left - last.left,
+      dy = first.top - last.top;
+    if (node.classList.contains('task')) {
+      const day = node.closest('.week-day');
+      if (day) {
+        const parentKey = dragLayoutKey(day),
+          oldParent = before.get(parentKey),
+          newParent = after.get(parentKey);
+        if (oldParent && newParent) {
+          dx -= oldParent.left - newParent.left;
+          dy -= oldParent.top - newParent.top;
+        }
+      }
+    }
+    if (Math.abs(dx) + Math.abs(dy) > 0.5)
+      node.animate([{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'translate(0,0)' }], {
+        duration: 240,
+        easing: 'cubic-bezier(.22,1,.36,1)',
+      });
+  }
+}
+function settleDraggedTask(id, from) {
+  const node = document.querySelector(`.tasks [data-id="${id}"]`);
+  if (!node) return;
+  if (!reduce() && from) {
+    const to = node.getBoundingClientRect();
+    node.animate(
+      [
+        {
+          transform: `translate(${from.left - to.left}px,${from.top - to.top}px) scale(${from.width / to.width})`,
+          boxShadow: '0 10px 26px #26331b20',
+        },
+        { transform: 'translate(0,0) scale(1)', boxShadow: '0 0 0 #26331b00' },
+      ],
+      { duration: 280, easing: 'cubic-bezier(.2,.8,.2,1)' },
+    );
+  }
+  node.classList.add('just-placed');
+  setTimeout(() => node.classList.remove('just-placed'), 650);
+}
+function makeDropGap(height) {
+  const gap = document.createElement('div');
+  gap.className = 'reorder-placeholder';
+  gap.style.height = height + 'px';
+  gap.setAttribute('aria-hidden', 'true');
+  gap.innerHTML = '<span class="drop-gap-dot"></span><span>Place here</span>';
+  return gap;
+}
+function pointInside(rect, x, y) {
+  return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+}
+function pointerDestination(x, y, id) {
+  const s = pointerReorder;
+  if (!s) return null;
+  // Hold a slot while the pointer sits in it; moving neighbors never makes it jitter.
+  if (pointInside(s.gap.getBoundingClientRect(), x, y)) return s.destination;
+  const list = $('.tasks');
+  if (!pointInside(list.getBoundingClientRect(), x, y)) return null;
+  let parent = list,
+    day = null,
+    date;
+  if (view === 'This week') {
+    day = [...list.querySelectorAll('.week-day')].find((node) =>
+      pointInside(node.getBoundingClientRect(), x, y),
+    );
+    if (!day) return null;
+    date = day.querySelector('.day-heading').dataset.day;
+    const panel = day.querySelector('.day-panel');
+    if (!panel.classList.contains('open'))
+      return { key: 'day:' + date, parent: day, before: panel, node: day, options: { date } };
+    parent = day.querySelector('.day-inner');
+  }
+  const rows = [...parent.querySelectorAll(':scope > .task:not(.completed)')].filter(
+    (node) => node.dataset.id !== id,
+  );
+  const next = rows.find((node) => {
+    const rect = node.getBoundingClientRect();
+    return y < rect.top + rect.height / 2;
+  });
+  const target = next || rows.at(-1);
+  if (target) {
+    const after = !next;
+    return {
+      key: `${date || ''}:${target.dataset.id}:${after}`,
+      parent,
+      before: after ? target.nextSibling : target,
+      node: target,
+      options: { targetId: target.dataset.id, after, ...(date ? { date } : {}) },
+    };
+  }
+  if (day)
+    return {
+      key: 'day:' + date,
+      parent,
+      before: parent.querySelector('.inline-add'),
+      node: day,
+      options: { date },
+    };
+  return null;
+}
+function updatePointerDrop() {
+  const s = pointerReorder;
+  if (!s?.active) return;
+  const destination = pointerDestination(s.x, s.y, s.id);
+  if (!destination) return;
+  if (destination.key === s.slotKey) return;
+  const before = captureDragLayout();
+  clearDropMarks();
+  s.destination = destination;
+  s.slotKey = destination.key;
+  destination.parent.insertBefore(
+    s.gap,
+    destination.before === s.gap ? s.gap.nextSibling : destination.before,
+  );
+  if (destination.node.classList.contains('week-day')) destination.node.classList.add('day-drop');
+  animateDragLayout(before);
+}
+function endPointerReorder(commit) {
+  const s = pointerReorder;
+  if (!s) return;
+  const before = captureDragLayout(),
+    from = s.ghost?.getBoundingClientRect();
+  pointerReorder = null;
+  cancelAnimationFrame(s.frame);
+  s.ghost?.remove();
+  s.gap?.remove();
+  s.item.classList.remove('is-dragging');
+  s.item.style.removeProperty('left');
+  s.item.style.removeProperty('top');
+  s.item.style.removeProperty('width');
+  document.body.classList.remove('is-reordering');
+  try {
+    s.handle.releasePointerCapture(s.pointer);
+  } catch {}
+  draggedTaskId = null;
+  clearDropMarks();
+  if (commit && s.active && s.destination) {
+    if (s.destination.options.date) collapsedDays.delete(s.destination.options.date);
+    finishMove(s.id, s.destination.options, { before, from });
+  } else if (s.active) {
+    animateDragLayout(before, s.id);
+    settleDraggedTask(s.id, from);
+  }
+}
+function startPointerReorder(event, task, item, handle) {
+  if (event.button !== 0 || pending.has(task.id)) return;
+  event.preventDefault();
+  handle.focus({ preventScroll: true });
+  const rect = item.getBoundingClientRect();
+  const s = {
+    id: task.id,
+    item,
+    handle,
+    pointer: event.pointerId,
+    startX: event.clientX,
+    startY: event.clientY,
+    x: event.clientX,
+    y: event.clientY,
+    rect,
+    active: false,
+    destination: null,
+    slotKey: 'origin',
+    frame: 0,
+  };
+  pointerReorder = s;
+  handle.setPointerCapture(event.pointerId);
+  handle.onpointermove = (e) => {
+    if (pointerReorder !== s) return;
+    s.x = e.clientX;
+    s.y = e.clientY;
+    if (!s.active && Math.hypot(s.x - s.startX, s.y - s.startY) > 4) {
+      s.active = true;
+      draggedTaskId = task.id;
+      s.ghost = item.cloneNode(true);
+      s.ghost.classList.add('drag-preview');
+      s.ghost.setAttribute('aria-hidden', 'true');
+      s.ghost.inert = true;
+      s.ghost.style.width = rect.width + 'px';
+      document.body.append(s.ghost);
+      const before = captureDragLayout();
+      s.gap = makeDropGap(rect.height);
+      item.parentNode.insertBefore(s.gap, item);
+      const list = $('.tasks'),
+        listRect = list.getBoundingClientRect();
+      item.style.left = rect.left - listRect.left + 'px';
+      item.style.top = rect.top - listRect.top + list.scrollTop + 'px';
+      item.style.width = rect.width + 'px';
+      item.classList.add('is-dragging');
+      document.body.classList.add('is-reordering');
+      animateDragLayout(before, task.id);
+      const tick = () => {
+        if (pointerReorder !== s || !s.active) return;
+        autoScrollDrag(s.y);
+        updatePointerDrop();
+        s.frame = requestAnimationFrame(tick);
+      };
+      s.frame = requestAnimationFrame(tick);
+    }
+    if (s.active) {
+      s.ghost.style.left = rect.left + (s.x - s.startX) + 'px';
+      s.ghost.style.top = rect.top + (s.y - s.startY) + 'px';
+      updatePointerDrop();
+    }
+  };
+  handle.onpointerup = () => endPointerReorder(true);
+  handle.onpointercancel = () => endPointerReorder(false);
+  handle.onlostpointercapture = () => {
+    if (pointerReorder === s) endPointerReorder(false);
+  };
+}
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && pointerReorder) {
+    e.preventDefault();
+    endPointerReorder(false);
+  }
+});
