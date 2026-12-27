@@ -954,6 +954,7 @@ function reportLayout() {
     for (let node = area; node; node = node.offsetParent) content += node.offsetTop;
     const rest = content + $('footer').offsetHeight - listHeight;
     document.documentElement.style.setProperty('--list-room', Math.max(60, innerHeight - rest) + 'px');
+    updateFade();
     const capped = getComputedStyle(list).maxHeight !== 'none';
     const most = expanded.size ? 440 : 360;
     const wanted = !capped ? listHeight : view === 'This week' ? 320 : Math.min(most, list.scrollHeight);

@@ -498,3 +498,12 @@ test('Nothing overflows and the footer stays at the bottom, from the smallest wi
     }
   }
 });
+test('A list that is cut off always fades, including after a panel opens', async (t) => {
+  const many = Array.from({ length: 6 }, (_, i) => task('t' + i, '2026-12-27'));
+  const page = await open(t, many);
+  await page.click('.tasks .more');
+  await page.clock.runFor(300);
+  assert.ok(await page.locator('.tasks.fades').count());
+  await page.evaluate(() => (document.querySelector('.tasks').scrollTop = 9999));
+  await page.waitForFunction(() => !document.querySelector('.tasks.fades'));
+});
