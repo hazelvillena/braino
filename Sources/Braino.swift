@@ -338,7 +338,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         window.title = "Braino"; window.titleVisibility = .hidden; window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false; window.delegate = self
         window.contentView = web
-        window.minSize = NSSize(width: 410, height: 300)
+        // Room for the header, one task, the add field and the footer without scrolling the page.
+        window.contentMinSize = NSSize(width: 410, height: 340)
         // Matches --paper in styles.css, so the title bar blends in either appearance.
         window.backgroundColor = NSColor(name: nil) { appearance in
             appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
@@ -481,12 +482,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
     func fitWindow(_ value: Double) {
         guard value.isFinite else { return }
         let maximum = min(720, (window.screen?.visibleFrame.height ?? 900) - 100)
-        let height = max(300, min(maximum, value))
-        if abs(height - web.bounds.height) > 2 {
-            let top = NSPoint(x: window.frame.minX, y: window.frame.maxY)
-            window.setContentSize(NSSize(width: web.bounds.width, height: height))
-            window.setFrameTopLeftPoint(top)
-        }
+        let height = max(340, min(maximum, value))
+        guard abs(height - web.bounds.height) >= 0.5 else { return }
+        // One frame change keeps the title bar still while the bottom edge moves.
+        var frame = window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: web.bounds.width, height: height))
+        frame.origin = NSPoint(x: window.frame.minX, y: window.frame.maxY - frame.height)
+        window.setFrame(frame, display: true)
+    }
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         loaded = true

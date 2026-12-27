@@ -653,21 +653,6 @@ kbd {
   background: none;
   color: var(--muted);
 }
-.status {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  font-size: 11px;
-  color: var(--muted);
-  min-height: 38px;
-}
-.status button {
-  background: none;
-  font-size: 11px;
-  font-weight: 650;
-  text-decoration: underline;
-}
 .preview-note {
   text-align: center;
   color: var(--muted);
@@ -1247,8 +1232,6 @@ footer {
 .tasks:not(.weekly) {
   max-height: var(--list-room, 360px);
   overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--dash) transparent;
 }
 
 .view-content {
@@ -1524,10 +1507,6 @@ footer {
 .tasks:not(.weekly) {
   padding-bottom: 3px;
 }
-.tasks:has(.task-details) {
-  max-height: none;
-  overflow: visible;
-}
 .task-details {
   padding-bottom: 3px;
 }
@@ -1565,8 +1544,6 @@ footer {
   max-height: var(--list-room, 320px);
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--dash) transparent;
   padding-right: 4px;
   padding-bottom: 4px;
   scroll-padding-block: 8px;
@@ -1725,14 +1702,6 @@ html.desktop .window {
 html.desktop .content {
   min-height: 0;
   padding-top: 8px;
-}
-html.desktop .status {
-  min-height: 24px;
-  padding: 0 20px 6px;
-  font-size: 11px;
-}
-html.desktop .status:has(span:empty) {
-  display: none;
 }
 html.desktop .content {
   padding-bottom: 17px;
@@ -2324,4 +2293,102 @@ nav button {
 .view-content {
   margin-right: -10px;
   padding-right: 10px;
+}
+
+/* The footer stays at the bottom of the window at any height. Messages and Undo
+   take the tagline's place, so nothing moves when they appear. */
+footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  min-height: 24px;
+  margin: auto -18px 0;
+  padding: 9px 18px 12px;
+  background: var(--paper);
+}
+.status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+}
+.status button {
+  flex-shrink: 0;
+  min-height: 24px;
+  background: none;
+  font-size: 11px;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.status:has(span:empty),
+footer:has(.status span:not(:empty)) .tagline {
+  display: none;
+}
+.shortcut {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+html.desktop .window,
+html.desktop .content {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+html.desktop .content {
+  padding-bottom: 0;
+}
+
+/* Optical alignment: icons are centred in their boxes, and the pin, row menus and
+   capture options share one column, 40px from the right edge. */
+.capture button {
+  padding: 0;
+}
+.capture-options {
+  width: 18px;
+  height: 18px;
+}
+.pin {
+  margin-right: 6.5px;
+}
+.tagline {
+  line-height: 24px;
+}
+.shortcut {
+  margin-block: 0;
+}
+html.desktop .content {
+  padding-inline: 18px;
+}
+.view-content:has(.category-menu:not([hidden])) {
+  z-index: 3;
+}
+
+/* A slim scrollbar with its own reserved space, so cards keep their width whether
+   macOS shows scrollbars always, never or while scrolling. */
+.tasks,
+.tasks.weekly,
+.tasks.weekly:has(.task-details) {
+  overflow-y: scroll;
+  padding-right: max(0px, calc(10px - var(--bar, 0px)));
+}
+.tasks:has(> .empty) {
+  overflow: visible;
+  padding-right: 10px;
+}
+.tasks::-webkit-scrollbar {
+  width: 6px;
+}
+.tasks::-webkit-scrollbar-track {
+  background: transparent;
+}
+.tasks::-webkit-scrollbar-thumb {
+  background: var(--dash);
+  border-radius: 3px;
+}
+
+/* Views slide in from the side without ever widening the page. */
+html.desktop {
+  overflow-x: clip;
 }

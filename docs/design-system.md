@@ -33,10 +33,12 @@ The supplied transparent pixel brain is the identity. Preserve its silhouette an
 ## Layout and controls
 
 - **Left edges:** row circles and the add field’s plus start at 31px; all words start at 60px. The tests check this.
-- **Right edges:** cards, the add field and the footer end together. Scrollbars sit in the window margin.
+- **Right edges:** cards, the add field and the footer end together. A slim scrollbar has its own space in the window margin, so card width never changes.
 - **Text:** 13px for tasks and capture, 12px for tabs, 11px for supporting text and never smaller.
 - **Targets:** every control accepts clicks over at least 24×24px, even when it looks smaller.
-- **Height:** the list asks the window for up to 360px (320px for This week), then fits the height it gets. A window someone resizes keeps its height until the content changes.
+- **Icon column:** the pin, the “…” buttons and the capture options share one centre line. Align what is drawn, not the box around it.
+- **Height:** the list asks the window for up to 360px (440px with a panel open, 320px for This week), then fits the height it gets. The smallest window is 410×340. After a click the window glides to its new height in 200 ms; from the keyboard it is instant. A window someone resizes keeps its height until the content changes.
+- **Footer:** always at the bottom of the window. Messages and Undo replace the tagline, so nothing moves when they appear.
 - **More below:** a soft fade at the bottom of a list means it scrolls.
 
 ## Keyboard
@@ -108,6 +110,8 @@ Motion should clarify what changed without delaying capture or creating another 
 - **Delete:** the row fades in 150 ms while its neighbors close the gap.
 - **Move:** a task leaving the view flies to its new tab, which pulses once.
 - **Clearing Today:** the brain gathers from its pixels.
+- **Switching views:** the view slides in from the side of its tab while the window glides to its new height. Nothing else changes size at the same time.
+- **Undo:** what comes back fades into the space its neighbours make.
 - **Press:** controls shrink slightly while held.
 - **Duration:** everything stays under 300 ms except completion, the glow after dropping a task, and gathering the brain.
 - **Keyboard:** Return, the global shortcut and keyboard-pressed buttons are instant. Only clicks unfold, fade or fly.

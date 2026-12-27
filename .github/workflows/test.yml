@@ -48,8 +48,13 @@ jobs:
           keys 'tell appearance preferences to set dark mode to true'
           keys 'keystroke "2" using command down'
           snap shots/7-week-dark
+          keys 'keystroke "1" using command down'
+          keys 'tell process "Braino" to set size of window 1 to {300, 200}'
+          snap shots/8-smallest
+          keys 'tell process "Braino" to set size of window 1 to {410, 660}'
+          snap shots/9-tall
           keys 'keystroke "," using command down'
-          snap shots/8-settings
+          snap shots/settings
           kill -0 $pid
           kill $pid
           cat "$RUNNER_TEMP/data/tasks.json"

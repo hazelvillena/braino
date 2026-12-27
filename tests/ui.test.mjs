@@ -400,10 +400,101 @@ test('The list asks for the height it needs and respects a dragged window', asyn
     ),
   );
 });
-test('Row and add-field icons and words share the same left edges', async (t) => {
+test('Icons and words line up in columns, measured on the drawing itself', async (t) => {
   const page = await open(t, [task('one', '2026-12-27')]);
-  const left = (selector) =>
-    page.evaluate((s) => document.querySelector(s).getBoundingClientRect().left, selector);
-  assert.equal(await left('.tasks .check'), await left('.capture button'));
-  assert.equal(await left('.tasks .title'), await left('#new-task'));
+  const box = (selector) =>
+    page.evaluate((s) => {
+      const r = document.querySelector(s).getBoundingClientRect();
+      return { left: r.left, middle: Math.round((r.left + r.width / 2) * 10) / 10 };
+    }, selector);
+  assert.equal((await box('.tasks .check')).middle, (await box('.capture button svg')).middle);
+  assert.equal((await box('.tasks .title')).left, (await box('#new-task')).left);
+  const column = (await box('.tasks .more svg')).middle;
+  assert.equal((await box('.capture-options svg')).middle, column);
+  assert.equal((await box('.pin svg')).middle, column);
+  const right = (selector) =>
+    page.evaluate((s) => document.querySelector(s).getBoundingClientRect().right, selector);
+  assert.equal(await right('.tasks .task'), await right('.capture'));
+  await page.click('nav button[data-view="This week"]');
+  assert.equal(await right('.week-day'), await right('.count'));
+});
+test('A click glides the window to its new height without overshooting; keys are instant', async (t) => {
+  const page = await open(t, [task('one', '2026-12-27'), task('two', '2026-12-27')], {
+    motion: 'no-preference',
+  });
+  await page.clock.runFor(500);
+  const heights = () =>
+    page.evaluate(() =>
+      sent
+        .splice(0)
+        .filter((m) => m.type === 'layout')
+        .map((m) => m.height),
+    );
+  await heights();
+  await page.click('nav button[data-view="This week"]');
+  await page.clock.runFor(600);
+  const glided = await heights();
+  assert.ok(glided.length > 4);
+  const last = glided.at(-1);
+  assert.ok(glided.every((h, i) => !i || Math.abs(last - h) <= Math.abs(last - glided[i - 1])));
+  await page.clock.runFor(1000);
+  await page.keyboard.press('Control+1');
+  await page.clock.runFor(600);
+  assert.equal((await heights()).length, 1);
+});
+test('Nothing overflows and the footer stays at the bottom, from the smallest window to a large one', async (t) => {
+  const many = Array.from({ length: 12 }, (_, i) =>
+    task(
+      i % 3 ? 'Task ' + i : 'https://example.com/a-very-long-address-without-any-breaks-in-it-at-all',
+      '2026-12-27',
+      {
+        bucket: i % 2 ? 'Home' : '',
+        notes: i % 4 ? '' : 'A note',
+      },
+    ),
+  );
+  many.push(task('done', '2026-12-27', { completed: true, completedAt: '2026-12-27T09:00:00' }));
+  const states = {
+    empty: [[], async () => {}],
+    list: [many, async () => {}],
+    week: [many, (page) => page.click('nav button[data-view="This week"]')],
+    panel: [many, (page) => page.click('.tasks .more >> nth=8')],
+    options: [many, (page) => page.click('.capture-options')],
+    menu: [many, (page) => page.click('.category-trigger')],
+    undo: [many, (page) => page.click('.tasks .check')],
+    completed: [many, (page) => page.click('.disclosure')],
+  };
+  for (const [name, [tasks, act]] of Object.entries(states)) {
+    const page = await open(t, structuredClone(tasks));
+    await act(page);
+    for (const [width, height] of [
+      [410, 340],
+      [410, 720],
+      [900, 900],
+    ]) {
+      await page.setViewportSize({ width, height });
+      for (let i = 0; i < 4; i++) {
+        await page.clock.runFor(50);
+        await new Promise((done) => setTimeout(done, 25));
+      }
+      const result = await page.evaluate(() => {
+        const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+        const row = document.querySelector('.tasks .task-details')?.getBoundingClientRect();
+        return {
+          sideways: document.documentElement.scrollWidth - innerWidth,
+          footer: Math.round(innerHeight - box('footer').bottom),
+          shortcut: Math.round(innerWidth - box('.shortcut kbd').right),
+          page: document.documentElement.scrollHeight - innerHeight,
+          panelSeen: !row || row.top < innerHeight,
+        };
+      });
+      const where = `${name} at ${width}x${height}`;
+      assert.ok(result.sideways <= 0, where + ' scrolls sideways');
+      assert.equal(result.footer, 0, where + ' footer');
+      assert.equal(result.shortcut, 18, where + ' shortcut');
+      assert.ok(result.panelSeen, where + ' panel');
+      if (['list', 'week', 'undo'].includes(name))
+        assert.ok(result.page <= 0, where + ' page scrolls ' + result.page);
+    }
+  }
 });

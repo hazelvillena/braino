@@ -115,12 +115,14 @@
           </section>
         </div>
         <footer>
-          <span>Log your to-dos.</span
-          ><button type="button" class="shortcut" title="Settings"><kbd>⌃ Space</kbd></button>
+          <span class="tagline">Log your to-dos.</span>
+          <div class="status" role="status" aria-live="polite">
+            <span></span><button type="button" hidden>Undo</button>
+          </div>
+          <button type="button" class="shortcut" title="Settings"><kbd>⌃ Space</kbd></button>
         </footer>
       </div>
     </main>
-    <div class="status" role="status" aria-live="polite"><span></span><button hidden>Undo</button></div>
     <div class="preview-note">
       Local design preview · demo tasks stay in this browser.<br /><button id="reset">Reset demo</button
       ><span> · </span><button id="motion" aria-pressed="false">Reduce motion</button>

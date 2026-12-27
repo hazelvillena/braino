@@ -645,30 +645,26 @@ function renderTabs() {
       const b = document.createElement('button');
       b.dataset.view = name;
       b.append(svg(icon), document.createTextNode(name));
-      b.onclick = () => {
+      b.onclick = (e) => {
         if (view === name) return;
-        const oldHeight = $('.view-content').getBoundingClientRect().height;
+        const order = [...nav.querySelectorAll('button')].map((tab) => tab.dataset.view);
+        const direction = Math.sign(order.indexOf(name) - order.indexOf(view));
         view = name;
         day = null;
         resetCaptureOptions();
         render();
         if (view === 'This week') requestAnimationFrame(() => anchorToday());
-        if (!reduce()) {
-          $('.view-content')
-            .getAnimations()
-            .forEach((a) => a.cancel());
-          $('.view-content').animate(
+        const area = $('.view-content');
+        for (const animation of area.getAnimations()) animation.cancel();
+        // The view arrives from the side of its tab; the window handles the height.
+        if (byPointer(e))
+          area.animate(
             [
-              { opacity: 0, transform: 'translateY(5px)', height: oldHeight + 'px' },
-              {
-                opacity: 1,
-                transform: 'translateY(0)',
-                height: $('.view-content').getBoundingClientRect().height + 'px',
-              },
+              { opacity: 0, transform: `translateX(${direction * 14}px)` },
+              { opacity: 1, transform: 'none' },
             ],
-            { duration: 260, easing: 'cubic-bezier(.22,1,.36,1)' },
+            { duration: 220, easing: 'cubic-bezier(.22,1,.36,1)' },
           );
-        }
       };
       nav.append(b);
     }
@@ -924,23 +920,48 @@ function gatherBrain() {
 // The list asks the window for the height it wants, then fits whatever height it gets.
 let layoutQueued = false,
   reportedHeight = 0;
+let glide = 0,
+  lastPointer = -Infinity;
+addEventListener('pointerdown', () => (lastPointer = performance.now()), { capture: true, passive: true });
+/** After a click the window glides to its new height; from the keyboard it is simply there. */
+function glideTo(height) {
+  cancelAnimationFrame(glide);
+  const from = innerHeight,
+    start = performance.now();
+  // Small steps are already part of an unfolding panel.
+  if (reduce() || start - lastPointer > 900 || Math.abs(height - from) < 24) {
+    postNative({ type: 'layout', height });
+    return;
+  }
+  const step = (now) => {
+    const progress = Math.min(1, Math.max(0, now - start) / 200);
+    postNative({ type: 'layout', height: from + (height - from) * (1 - (1 - progress) ** 4) });
+    if (progress < 1) glide = requestAnimationFrame(step);
+  };
+  glide = requestAnimationFrame(step);
+}
 function reportLayout() {
   if (!nativeData || layoutQueued) return;
   layoutQueued = true;
   requestAnimationFrame(() => {
     layoutQueued = false;
     const list = $('.tasks');
-    const listHeight = list.getBoundingClientRect().height;
-    const rest =
-      $('.window').getBoundingClientRect().height + $('.status').getBoundingClientRect().height - listHeight;
-    document.documentElement.style.setProperty('--list-room', Math.max(120, innerHeight - rest) + 'px');
+    const listHeight = list.offsetHeight;
+    // Layout sizes, not drawn positions: views animate while this runs. The footer is added
+    // separately because it moves down with a taller window.
+    const area = $('.view-content');
+    let content = area.offsetHeight;
+    for (let node = area; node; node = node.offsetParent) content += node.offsetTop;
+    const rest = content + $('footer').offsetHeight - listHeight;
+    document.documentElement.style.setProperty('--list-room', Math.max(60, innerHeight - rest) + 'px');
     const capped = getComputedStyle(list).maxHeight !== 'none';
-    const wanted = !capped ? listHeight : view === 'This week' ? 320 : Math.min(360, list.scrollHeight);
-    const height = rest + wanted;
+    const most = expanded.size ? 440 : 360;
+    const wanted = !capped ? listHeight : view === 'This week' ? 320 : Math.min(most, list.scrollHeight);
+    const height = Math.ceil(rest + wanted);
     // Unchanged content never overrides a height the person dragged the window to.
-    if (Math.abs(height - reportedHeight) < 1) return;
+    if (height === reportedHeight) return;
     reportedHeight = height;
-    postNative({ type: 'layout', height });
+    glideTo(height);
   });
 }
 function render() {
@@ -1001,12 +1022,22 @@ function render() {
     resumed.focus({ preventScroll: true });
     resumed.setSelectionRange(...typingIn.range);
   }
-  requestAnimationFrame(updateFade);
+  updateFade();
   reportLayout();
+  requestAnimationFrame(() => {
+    if (expanded.size) showOpenPanel();
+    updateFade();
+  });
+}
+/** An open panel is never left half hidden in a short list. */
+function showOpenPanel() {
+  $('.tasks .task-details')?.closest('.task').scrollIntoView({ block: 'nearest' });
 }
 /** A soft edge shows there is more list below. */
 function updateFade() {
   const list = $('.tasks');
+  // Whatever width macOS gives the scrollbar, cards keep the same right edge.
+  list.style.setProperty('--bar', list.offsetWidth - list.clientWidth + 'px');
   list.classList.toggle('fades', list.scrollHeight - list.scrollTop - list.clientHeight > 4);
 }
 $('.tasks').addEventListener('scroll', updateFade, { passive: true });
@@ -1118,7 +1149,9 @@ $('.disclosure').onclick = (e) => {
   const el = $('.completed-panel');
   el.hidden = !el.hidden;
   $('.disclosure').setAttribute('aria-expanded', !el.hidden);
-  if (!el.hidden && byPointer(e)) unfold(el);
+  if (el.hidden) return;
+  if (byPointer(e)) unfold(el);
+  setTimeout(() => el.scrollIntoView({ block: 'nearest', behavior: reduce() ? 'auto' : 'smooth' }), 260);
 };
 $('#history-range').onchange = () => {
   $('.custom-dates').hidden = $('#history-range').value !== 'custom';
@@ -1136,7 +1169,26 @@ $('.pin').onclick = () => {
   }
   announce('Keep on top pins Braino above other windows in the Mac app. This is a browser preview.');
 };
-$('.status button').onclick = () => {
+$('.status button').onclick = (e) => {
+  const before = byPointer(e) ? captureDragLayout() : null;
+  undoLast();
+  if (!before) return;
+  animateDragLayout(before);
+  // What comes back fades into the space its neighbours make.
+  for (const node of document.querySelectorAll('.tasks .task'))
+    if (!before.has(dragLayoutKey(node)))
+      node.animate(
+        [
+          { opacity: 0, transform: 'scale(.98)' },
+          { opacity: 1, transform: 'none' },
+        ],
+        {
+          duration: 180,
+          easing: 'cubic-bezier(.22,1,.36,1)',
+        },
+      );
+};
+function undoLast() {
   if (!lastUndo) return;
   const undone = lastUndo.kind;
   if (lastUndo.kind === 'delete') {
@@ -1161,7 +1213,7 @@ $('.status button').onclick = () => {
   setUndo(null);
   announce(undone === 'category' ? 'Category restored.' : 'Task restored.');
   $('.category-manager').hidden = true;
-};
+}
 $('#reset').onclick = () => {
   for (const id of pending.values()) clearTimeout(id);
   pending.clear();
@@ -1439,8 +1491,8 @@ if (nativeData) {
 }
 
 if (nativeData) {
-  new ResizeObserver(reportLayout).observe($('.window'));
-  new ResizeObserver(reportLayout).observe($('.status'));
+  new ResizeObserver(reportLayout).observe($('.view-content'));
+  new ResizeObserver(reportLayout).observe($('footer'));
 }
 addEventListener('resize', () => {
   reportLayout();
@@ -1452,6 +1504,7 @@ addEventListener('resize', () => {
   requestAnimationFrame(() => {
     layoutWeekTail();
     if (pinned && today.isConnected) list.scrollTop += gap();
+    showOpenPanel();
     updateFade();
   });
 });
