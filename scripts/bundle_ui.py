@@ -11,10 +11,19 @@ html = (root / 'preview/index.html').read_text()
 html = html.replace('<script type="module" src="./app.mjs"></script>', '<script src="./app.bundle.js"></script>')
 (out / 'index.html').write_text(html)
 
-# WKWebView loads the interface from disk, where module imports are blocked.
-model = re.sub(r'^export ', '', (root / 'preview/model.mjs').read_text(), flags=re.M)
-app = re.sub(r'^import\s*\{.*?\}\s*from\s*[^;]+;\n', '', (root / 'preview/app.mjs').read_text(), count=1, flags=re.S)
-(out / 'app.bundle.js').write_text('(()=>{\n' + model + '\n' + app + '\n})();')
+# WKWebView loads the interface from disk, where module imports are blocked, so the modules
+# become one script. They share a scope, which is why top-level names must differ between files.
+modules = ['dom', 'icons', 'model', 'view', 'app']
+
+
+def plain(name):
+    source = (root / f'preview/{name}.mjs').read_text()
+    source = re.sub(r"^import\s[^;]*?from\s'[^']+';\n", '', source, flags=re.M)
+    return re.sub(r'^export ', '', source, flags=re.M)
+
+
+script = '\n'.join(plain(name) for name in modules)
+(out / 'app.bundle.js').write_text('(()=>{\n' + script + '\n})();\n')
 
 shutil.copy2(root / 'preview/styles.css', out / 'styles.css')
 shutil.copy2(root / 'Assets/BrainoGlyph.png', out / 'icon.png')

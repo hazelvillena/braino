@@ -1,241 +1,177 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  dayKey,
-  addDays,
-  weekDays,
-  normalize,
-  activeTasks,
-  completedTasks,
-  toggleTask,
-  captureTask,
-  moveTask,
-  restoreTaskOrder,
-  laterTasks,
-  dueLabel,
-  planningChoices,
-  replaceCategory,
-  parseCapture,
-} from '../preview/model.mjs';
-const now = new Date('2026-11-06T12:00:00');
-const open = (id, date, bucket = '') => ({ id, title: id, date, bucket, completed: false });
-test('Today includes overdue but excludes future and undated tasks', () => {
-  const tasks = [
-    open('old', '2026-10-01'),
-    open('today', '2026-11-06'),
-    open('later', '2026-11-07'),
-    open('someday', null),
-  ];
-  assert.deepEqual(
-    activeTasks(tasks, 'Today', null, 'all', now).map((t) => t.id),
-    ['old', 'today'],
-  );
-  assert.deepEqual(
-    activeTasks(tasks, 'Someday', null, 'all', now).map((t) => t.id),
-    ['someday'],
-  );
+import * as m from '../preview/model.mjs';
+
+// Wednesday, in the third quarter.
+const now = new Date('2026-07-22T10:00:00');
+const task = (id, fields = {}) => ({ ...m.captureTask(id, fields), id });
+const ids = (tasks) => tasks.map((t) => t.id).join();
+
+test('Every open task is in exactly one list, and a step without a day lives in its goal', () => {
+  const place = (fields) => m.placeOf(task('x', fields), now);
+  assert.equal(place({ date: '2026-07-22' }), 'today');
+  assert.equal(place({ date: '2026-07-01' }), 'today', 'what was missed waits in Today');
+  assert.equal(place({ date: '2026-07-23' }), 'week');
+  assert.equal(place({ date: '2026-07-28' }), 'week');
+  assert.equal(place({ date: '2026-07-29' }), 'someday');
+  assert.equal(place({ plan: 'week' }), 'week');
+  assert.equal(place({}), 'someday');
+  assert.equal(place({ goal: 'g' }), null);
+  assert.equal(place({ goal: 'g', plan: 'someday' }), 'someday');
+  assert.equal(place({ goal: 'g', date: '2026-07-22' }), 'today');
 });
-test('Week is Monday through Sunday, with explicit day selection and optional buckets', () => {
-  assert.deepEqual(weekDays(now), [
-    '2026-11-02',
-    '2026-11-03',
-    '2026-11-04',
-    '2026-11-05',
-    '2026-11-06',
-    '2026-11-07',
-    '2026-11-08',
+test('A task that falls due reaches Today, wherever it was planned', () => {
+  assert.equal(m.placeOf(task('x', { dueDate: '2026-07-22' }), now), 'today');
+  assert.equal(m.placeOf(task('x', { date: '2026-08-20', dueDate: '2026-07-20' }), now), 'today');
+  assert.equal(m.placeOf(task('x', { dueDate: '2026-07-23' }), now), 'someday');
+  assert.equal(m.dueLabel('2026-07-21', now), 'Overdue');
+  assert.equal(m.dueLabel('2026-07-22', now), 'Due today');
+  assert.equal(m.dueLabel('2026-07-24', now), 'Due Fri');
+});
+test('This week is in day order, categories cross lists, and Done is newest first', () => {
+  const tasks = [
+    task('any', { plan: 'week' }),
+    task('sat', { date: '2026-07-25' }),
+    task('fri', { date: '2026-07-24', bucket: 'Work' }),
+    task('now', { date: '2026-07-22', bucket: 'Work' }),
+    task('old', { completed: true, completedAt: '2026-07-01T10:00:00Z' }),
+    task('new', { completed: true, completedAt: '2026-07-02T10:00:00Z' }),
+  ];
+  assert.equal(ids(m.tasksIn(tasks, 'week', now)), 'fri,sat,any');
+  assert.equal(ids(m.tasksIn(tasks, '#Work', now)), 'fri,now');
+  assert.equal(ids(m.tasksIn(tasks, 'done', now)), 'new,old');
+  for (const view of ['today', 'week', 'someday'])
+    assert.equal(m.placeOf(task('x', m.planFor(view, now)), now), view);
+});
+test('Tasks saved by earlier versions still load', () => {
+  const [first, second] = m.normalize(
+    [{ id: 'a', title: 'Old', today: true }, { id: 'b', title: 'Later', completed: true }, null, { id: 'c' }],
+    now,
+  );
+  assert.equal(first.date, '2026-07-22');
+  assert.equal(second.completedAt, null, 'a finish time is never made up');
+  assert.equal(second.goal, null);
+});
+test('Days follow the calendar when clocks change', () => {
+  assert.equal(m.addDays('2026-03-28', 1), '2026-03-29');
+  assert.equal(m.addDays('2026-10-31', 1), '2026-11-01');
+  assert.equal(m.daysAway('2026-11-02', new Date('2026-10-20T23:30:00')), 13);
+});
+test('Moving a task keeps everyone else in order, and undo keeps later additions', () => {
+  const tasks = [task('a'), task('b'), task('c')];
+  assert.equal(ids(m.moveTask(tasks, 'a', 'b', true)), 'b,a,c');
+  assert.equal(ids(m.moveTask(tasks, 'c', 'a')), 'c,a,b');
+  assert.equal(m.moveTask(tasks, 'a', 'missing'), tasks);
+  assert.equal(m.moveTask(tasks, 'a', 'a'), tasks);
+  assert.equal(ids(m.restoreOrder([task('c'), task('new'), task('a')], ['a', 'b', 'c'])), 'a,c,new');
+});
+test('Categories rename, merge whatever their case, and go away without taking tasks', () => {
+  const tasks = [task('a', { bucket: 'Work' }), task('b', { bucket: 'Home' })];
+  const renamed = m.replaceCategory(tasks, ['Home', 'Work'], 'Work', ' Studio ');
+  assert.deepEqual([renamed.name, renamed.tasks[0].bucket], ['Studio', 'Studio']);
+  const merged = m.replaceCategory(tasks, ['Home', 'Work'], 'Work', 'home');
+  assert.deepEqual([merged.categories, merged.tasks[0].bucket], [['Home'], 'Home']);
+  const gone = m.replaceCategory(tasks, ['Home', 'Work'], 'Work', '');
+  assert.deepEqual([gone.categories, gone.tasks.length, gone.tasks[0].bucket], [['Home'], 2, '']);
+});
+test('The add box reads a day at the end and a #category, and leaves ordinary words alone', () => {
+  const read = (text) => m.parseCapture(text, ['Side project'], now);
+  assert.deepEqual(read('Call Mum tomorrow'), { title: 'Call Mum', date: '2026-07-23' });
+  assert.deepEqual(read('Pay rent due friday'), { title: 'Pay rent', dueDate: '2026-07-24' });
+  assert.deepEqual(read('Ship it #side-project'), { title: 'Ship it', bucket: 'Side project' });
+  assert.deepEqual(read('Party jan 3'), { title: 'Party', date: '2027-01-03' });
+  assert.deepEqual(read('Read more someday'), { title: 'Read more', date: null });
+  assert.deepEqual(read('Goal: Learn Spanish'), { title: 'Learn Spanish', goal: true });
+  for (const words of ['Plan for tomorrow', 'Today', 'Watch Black Friday ads', 'Meet Mar 45', '#1 fan mail'])
+    assert.deepEqual(read(words), { title: words });
+});
+test('Editing only reads what cannot be ordinary words', () => {
+  assert.deepEqual(m.parseEdit('Pay rent due friday #Home', [], now), {
+    title: 'Pay rent',
+    dueDate: '2026-07-24',
+    bucket: 'Home',
+  });
+  assert.deepEqual(m.parseEdit('Call Mum tomorrow', [], now), { title: 'Call Mum tomorrow' });
+});
+test('A pasted list becomes tasks and goals, without its Markdown or small talk', () => {
+  assert.deepEqual(
+    m.parseList(
+      'Here is your plan:\n- Book flights\n2. **Email Sam**\n# Week 1\n- **Goal: Learn Spanish**\n  - [ ] Find a class\n  - Buy a notebook\n\nWant me to add dates?',
+    ),
+    [
+      { title: 'Book flights' },
+      { title: 'Email Sam' },
+      { title: 'Learn Spanish', goal: true, steps: ['Find a class', 'Buy a notebook'] },
+    ],
+  );
+  assert.deepEqual(m.parseList('- Buy milk\n- Where is my passport?').at(-1), {
+    title: 'Where is my passport?',
+  });
+  assert.deepEqual(m.parseList('Goal: Run a 10k\nFirst steps:\n- Buy shoes\n# Errands\n- Post the parcel'), [
+    { title: 'Run a 10k', goal: true, steps: ['Buy shoes'] },
+    { title: 'Post the parcel' },
   ]);
-  const tasks = [
-    open('monday', '2026-11-02', 'Work'),
-    open('sunday', '2026-11-08'),
-    open('next', '2026-11-09'),
+  assert.deepEqual(
+    m.parseList('- Save money\n- Learn to swim', true).map((x) => x.goal),
+    [true, true],
+  );
+});
+test('Quarters roll over years', () => {
+  assert.equal(m.quarterOf(now), '2026-Q3');
+  assert.equal(m.shiftPeriod('2026-Q4', 1), '2027-Q1');
+  assert.equal(m.shiftPeriod('2027-Q1', -1), '2026-Q4');
+  assert.equal(m.shiftPeriod('2026', 1), '2027');
+  assert.equal(m.lastDayOf('2026-Q1'), '2026-03-31');
+  assert.equal(m.lastDayOf('2026'), '2026-12-31');
+});
+test('A goal asks what next on its last day, then until it is answered', () => {
+  const goal = { when: '2026-Q3', created: '2026-07-01' },
+    on = (day) => new Date(day + 'T10:00:00');
+  assert.equal(m.isOver(goal, on('2026-09-29')), false);
+  assert.equal(m.isOver(goal, on('2026-09-30')), true);
+  assert.equal(
+    m.isOver({ ...goal, created: '2026-09-30' }, on('2026-09-30')),
+    false,
+    'not a goal made today',
+  );
+  assert.equal(m.isOver({ ...goal, won: true }, on('2026-11-01')), false);
+  assert.equal(m.carryOn(goal, on('2026-09-30')), '2026-Q4');
+  assert.equal(m.carryOn(goal, on('2027-02-01')), '2027-Q1', 'a late goal joins the current quarter');
+});
+test('The nudge picks a goal with nothing lined up, once per week or month', () => {
+  const goals = [
+    { id: 'busy', when: '2026-Q3', created: '2026-07-01' },
+    { id: 'idle', when: '2026-Q3', created: '2026-07-01', nudged: '2026-07-13' },
+    { id: 'quiet', when: '2026-Q3', created: '2026-07-01' },
+    { id: 'new', when: '2026-Q3', created: '2026-07-21' },
   ];
-  assert.equal(activeTasks(tasks, 'This week', null, 'all', now).length, 2);
-  assert.deepEqual(
-    activeTasks(tasks, 'This week', '2026-11-02', 'Work', now).map((t) => t.id),
-    ['monday'],
+  const tasks = [task('a', { goal: 'busy' })];
+  assert.equal(m.goalToNudge(goals, tasks, { remind: 'Mondays' }, now).id, 'quiet');
+  assert.equal(m.goalToNudge(goals, tasks, { remind: 'Mondays', nudged: '2026-07-20' }, now), null);
+  assert.equal(
+    m.goalToNudge(goals, tasks, { remind: 'Monthly', nudged: '2026-06-01' }, now),
+    null,
+    'made this month',
+  );
+  assert.equal(m.goalToNudge(goals, tasks, { remind: 'Never' }, now), null);
+});
+test('Tabs keep their order, take in new categories, and Today can never be hidden', () => {
+  const views = m.normalizeViews(
+    [
+      { id: 'goals', on: true },
+      { id: 'today', on: false },
+      { id: '#Gone', on: true },
+      { id: 'goals', on: false },
+    ],
+    ['Work'],
   );
   assert.deepEqual(
-    activeTasks(tasks, 'This week', null, 'none', now).map((t) => t.id),
-    ['sunday'],
+    views.map((v) => v.id + (v.on ? '+' : '')),
+    ['goals+', 'today+', 'week+', 'someday+', 'done', '#Work'],
   );
 });
-test('Completion timestamps drive inclusive day and custom ranges; reopening clears them', () => {
-  const tasks = [
-    { ...open('done', '2026-11-06'), completed: true, completedAt: '2026-11-06T12:00:00' },
-    { ...open('lastweek', null), completed: true, completedAt: '2026-10-30T12:00:00' },
-    { ...open('unknown', null), completed: true, completedAt: null },
-  ];
-  assert.deepEqual(
-    completedTasks(tasks, 'day', '', '', 'all', now).map((t) => t.id),
-    ['done'],
-  );
-  assert.deepEqual(
-    completedTasks(tasks, 'week', '', '', 'all', now).map((t) => t.id),
-    ['done'],
-  );
-  assert.equal(completedTasks(tasks, 'month', '', '', 'all', now).length, 2);
-  assert.equal(completedTasks(tasks, 'all', '', '', 'all', now).length, 3);
-  assert.deepEqual(
-    completedTasks(tasks, 'custom', '2026-10-30', '2026-10-30', 'all', now).map((t) => t.id),
-    ['lastweek'],
-  );
-  assert.equal(completedTasks(tasks, 'custom', '2026-11-07', '2026-11-01', 'all', now).length, 0);
-  const done = toggleTask(open('new', null), now);
-  assert.equal(done.completedAt, now.toISOString());
-  assert.equal(toggleTask(done, now).completedAt, null);
-});
-test('Legacy tasks migrate without inventing completion dates', () => {
-  const tasks = normalize([{ id: 'old', title: 'old', today: true, completed: true }], now);
-  assert.equal(tasks[0].date, '2026-11-06');
-  assert.equal(tasks[0].completedAt, null);
-  assert.equal(tasks[0].bucket, '');
-});
-test('Date arithmetic follows calendar dates across daylight saving', () => {
-  assert.equal(addDays('2026-11-01', 1), '2026-11-02');
-  assert.equal(dayKey(now), '2026-11-06');
-});
-
-test('Capture belongs to the active view regardless of its optional due date', () => {
-  const today = captureTask('  A thought  ', 'Today', { dueDate: '2026-12-25' }, now);
-  assert.equal(today.title, 'A thought');
-  assert.equal(today.date, '2026-11-06');
-  assert.equal(today.dueDate, '2026-12-25');
-  assert.equal(activeTasks([today], 'Today', null, 'all', now).length, 1);
-  const someday = captureTask('An idea', 'Someday', { dueDate: '2026-11-06' }, now);
-  assert.equal(someday.date, null);
-  assert.equal(activeTasks([someday], 'Someday', null, 'all', now).length, 1);
-  const week = captureTask('Friday task', 'This week', {}, now);
-  assert.equal(week.dueDate, null);
-  assert.equal(activeTasks([week], 'This week', null, 'all', now).length, 1);
-});
-
-test('Reordering survives persistence and preserves task data and hidden neighbors', () => {
-  const tasks = [
-    { ...open('a', '2026-11-06', 'Work'), notes: 'Keep me', dueDate: '2026-12-25' },
-    open('hidden', '2026-11-06', 'Personal'),
-    open('b', '2026-11-06', 'Work'),
-    open('c', '2026-11-06'),
-  ];
-  const moved = moveTask(tasks, 'a', { targetId: 'b', after: true });
-  assert.deepEqual(
-    moved.map((t) => t.id),
-    ['hidden', 'b', 'a', 'c'],
-  );
-  assert.equal(moved[2].notes, 'Keep me');
-  assert.equal(moved[2].dueDate, '2026-12-25');
-  assert.equal(moved[2].bucket, 'Work');
-  assert.deepEqual(
-    normalize(JSON.parse(JSON.stringify(moved)), now).map((t) => t.id),
-    ['hidden', 'b', 'a', 'c'],
-  );
-  assert.deepEqual(
-    tasks.map((t) => t.id),
-    ['a', 'hidden', 'b', 'c'],
-  );
-  assert.deepEqual(
-    moveTask(moved, 'c', { targetId: 'b' }).map((t) => t.id),
-    ['hidden', 'c', 'b', 'a'],
-  );
-});
-test('Weekly drops move to an empty or populated day without changing the due date', () => {
-  const tasks = [{ ...open('a', '2026-11-06'), dueDate: '2026-12-25' }, open('b', '2026-11-07')];
-  const empty = moveTask(tasks, 'a', { date: '2026-11-08' });
-  assert.equal(empty.find((t) => t.id === 'a').date, '2026-11-08');
-  assert.equal(empty.find((t) => t.id === 'a').dueDate, '2026-12-25');
-  const populated = moveTask(tasks, 'a', { date: '2026-11-07' });
-  assert.deepEqual(
-    populated.map((t) => t.id),
-    ['b', 'a'],
-  );
-  assert.equal(populated[1].date, '2026-11-07');
-  const before = moveTask(tasks, 'a', { targetId: 'b', date: '2026-11-07' });
-  assert.deepEqual(
-    before.map((t) => t.id),
-    ['a', 'b'],
-  );
-  assert.equal(before[0].date, '2026-11-07');
-});
-test('Invalid, self and completed drops cannot corrupt ordering', () => {
-  const tasks = [open('a', null), { ...open('done', null), completed: true }];
-  assert.equal(moveTask(tasks, 'a', { targetId: 'a' }), tasks);
-  assert.equal(moveTask(tasks, 'missing', { targetId: 'a' }), tasks);
-  assert.equal(moveTask(tasks, 'a', { targetId: 'missing' }), tasks);
-  assert.equal(moveTask(tasks, 'done', { targetId: 'a' }), tasks);
-  assert.equal(moveTask(tasks, 'a', { targetId: 'done' }), tasks);
-});
-test('Move undo restores placement and order without erasing later edits or newly added tasks', () => {
-  const tasks = [open('a', '2026-11-06'), open('b', '2026-11-07')];
-  const moved = moveTask(tasks, 'a', { date: '2026-11-07' });
-  moved.find((t) => t.id === 'a').notes = 'An edit made later';
-  moved.unshift(open('new', null));
-  const restored = restoreTaskOrder(moved, ['a', 'b'], 'a', '2026-11-06');
-  assert.deepEqual(
-    restored.map((t) => t.id),
-    ['a', 'b', 'new'],
-  );
-  assert.equal(restored[0].date, '2026-11-06');
-  assert.equal(restored[0].notes, 'An edit made later');
-});
-
-test('A task that falls due reaches Today without losing its place elsewhere', () => {
-  const due = { ...open('due', null), dueDate: '2026-11-06' };
-  const planned = { ...open('planned', '2026-11-20'), dueDate: '2026-11-05' };
-  const future = { ...open('future', null), dueDate: '2026-11-07' };
-  const tasks = [due, planned, future];
-  const ids = (view) => activeTasks(tasks, view, null, 'all', now).map((t) => t.id);
-  assert.deepEqual(ids('Today'), ['due', 'planned']);
-  assert.deepEqual(ids('Someday'), ['due', 'future']);
-  assert.equal(dueLabel('2026-11-05', now), 'overdue');
-  assert.equal(dueLabel('2026-11-06', now), 'today');
-  assert.equal(dueLabel(null, now), null);
-});
-test('Move to always offers a day beyond this week, and Later keeps it visible', () => {
-  const sunday = new Date('2026-11-08T12:00:00');
-  const dates = Object.fromEntries(planningChoices(sunday).map((c) => [c.label, c.date]));
-  assert.deepEqual(dates, {
-    Today: '2026-11-08',
-    Tomorrow: '2026-11-09',
-    'Next week': '2026-11-09',
-    Someday: null,
-  });
-  let tasks = [open('stale', '2026-10-01'), open('idea', null), open('far', '2026-12-01')];
-  tasks = moveTask(tasks, 'stale', { date: dates.Tomorrow });
-  assert.deepEqual(
-    laterTasks(tasks, 'all', sunday).map((t) => t.id),
-    ['stale', 'far'],
-  );
-  tasks = moveTask(tasks, 'idea', { date: dates.Today });
-  assert.deepEqual(
-    activeTasks(tasks, 'Today', null, 'all', sunday).map((t) => t.id),
-    ['idea'],
-  );
-});
-test('Categories rename, merge regardless of case, and delete without losing tasks', () => {
-  const tasks = [open('a', null, 'Wrok'), open('b', null, 'Home')];
-  const renamed = replaceCategory(tasks, ['Wrok', 'Home'], 'Wrok', ' Work ');
-  assert.deepEqual(renamed.categories, ['Home', 'Work']);
-  assert.equal(renamed.tasks[0].bucket, 'Work');
-  const merged = replaceCategory(tasks, ['Wrok', 'Home'], 'Wrok', 'home');
-  assert.deepEqual(merged.categories, ['Home']);
-  assert.equal(merged.tasks[0].bucket, 'Home');
-  const removed = replaceCategory(tasks, ['Wrok', 'Home'], 'Wrok', '');
-  assert.deepEqual(removed.categories, ['Home']);
-  assert.equal(removed.tasks.length, 2);
-  assert.equal(removed.tasks[0].bucket, '');
-});
-
-test('Typed capture reads a trailing day and a #category, and leaves ordinary text alone', () => {
-  const read = (text) => parseCapture(text, ['Home office'], now); // Friday, November 6
-  assert.deepEqual(read('Call Sam tomorrow'), { title: 'Call Sam', date: '2026-11-07' });
-  assert.deepEqual(read('Report on Friday'), { title: 'Report', date: '2026-11-13' });
-  assert.deepEqual(read('Taxes by jan 5'), { title: 'Taxes', dueDate: '2027-01-05' });
-  assert.deepEqual(read('Learn piano someday'), { title: 'Learn piano', date: null });
-  assert.deepEqual(read('Fix chair #home-office next week'), {
-    title: 'Fix chair',
-    bucket: 'Home office',
-    date: '2026-11-09',
-  });
-  for (const text of ['Tomorrow never dies', 'Fix issue #123', 'today', '#idea', 'Party feb 31'])
-    assert.equal(read(text).title, text);
+test('Damaged goals are repaired or skipped', () => {
+  const goals = m.normalizeGoals([{ id: 'a', title: 'A', when: 'soon' }, { title: 'no id' }, null], now);
+  assert.deepEqual([goals.length, goals[0].when], [1, '2026-Q3']);
+  assert.deepEqual(m.normalizeGoals('nope'), []);
 });

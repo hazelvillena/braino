@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 const routes = new Map([
   ['/', new URL('./index.html', import.meta.url)],
   ['/icon.png', new URL('../Assets/BrainoGlyph.png', import.meta.url)],
-  ...['styles.css', 'app.mjs', 'model.mjs'].map((name) => [
+  ...['styles.css', 'app.mjs', 'view.mjs', 'model.mjs', 'icons.mjs', 'dom.mjs'].map((name) => [
     '/' + name,
     new URL('./' + name, import.meta.url),
   ]),

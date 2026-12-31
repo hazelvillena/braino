@@ -1,1868 +1,1614 @@
+// What Braino knows and does. The markup is in view.mjs and the planning rules are in model.mjs.
+import { mount } from './dom.mjs';
+import { suggestIcon } from './icons.mjs';
 import {
-  dayKey,
-  parseDay,
   addDays,
-  weekDays,
-  normalize,
-  activeTasks,
-  completedTasks,
-  toggleTask,
   captureTask,
-  moveTask,
-  restoreTaskOrder,
-  laterTasks,
-  dueLabel,
-  planningChoices,
+  carryOn,
+  dayKey,
   findCategory,
-  replaceCategory,
+  goalToNudge,
+  isOver,
+  isYear,
+  moveTask,
+  normalize,
+  normalizeGoals,
+  normalizeViews,
   parseCapture,
+  parseEdit,
+  parseList,
+  placeOf,
+  planFor,
+  quarterName,
+  quarterOf,
+  reminderPeriod,
+  replaceCategory,
+  restoreOrder,
+  soonestFirst,
+  tasksIn,
 } from './model.mjs';
-const $ = (s) => document.querySelector(s),
-  key = 'braino-preview-v2';
-const icons = {
-  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"/>',
-  week: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4M17 3v4M3 10h18"/>',
-  someday: '<path d="M4 13a5 5 0 0 1 6-7 6 6 0 0 1 10 5 4 4 0 0 1-1 8H7a4 4 0 0 1-3-6Z"/>',
-  check: '<path d="m4 10 4 4 8-9"/>',
-  more: '<circle cx="5" cy="12" r=".5"/><circle cx="12" cy="12" r=".5"/><circle cx="19" cy="12" r=".5"/>',
-};
-const svg = (name) => {
-  const node = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  node.setAttribute('viewBox', name === 'check' ? '0 0 20 20' : '0 0 24 24');
-  node.setAttribute('aria-hidden', 'true');
-  node.innerHTML = icons[name];
-  return node;
-};
-const demo = () => [
-  {
-    id: crypto.randomUUID(),
-    title: 'Make space for a good idea',
-    date: dayKey(),
-    notes: '',
-    bucket: '',
-    completed: false,
-  },
-  {
-    id: crypto.randomUUID(),
-    title: 'A little progress on Braino',
-    date: dayKey(),
-    notes: 'One small step is enough.',
-    bucket: '',
-    completed: false,
-  },
-  {
-    id: crypto.randomUUID(),
-    title: 'Take a proper screen break',
-    date: dayKey(),
-    notes: '',
-    bucket: '',
-    completed: false,
-  },
-  {
-    id: crypto.randomUUID(),
-    title: 'Explore a new idea',
-    date: addDays(dayKey(), 2),
-    notes: '',
-    bucket: '',
-    completed: false,
-  },
-  {
-    id: crypto.randomUUID(),
-    title: 'A place for a someday thought',
-    date: null,
-    notes: '',
-    bucket: '',
-    completed: false,
-  },
-];
-const nativeData = window.brainoNativeData;
-if (nativeData) document.documentElement.classList.add('desktop');
-let tasks;
-if (nativeData) {
-  tasks = normalize(nativeData.tasks || []);
-} else {
-  try {
-    const stored = localStorage.getItem(key) || localStorage.getItem('braino-preview-v1');
-    if (stored) tasks = normalize(JSON.parse(stored));
-  } catch {}
-  if (!Array.isArray(tasks)) tasks = demo();
-}
-let draggedTaskId = null,
-  pointerReorder = null;
-let renderedDay = null;
-let view = 'Today',
-  day = null,
-  bucket = 'all',
-  expanded = new Set(),
-  pending = new Map(),
-  lastUndo = null;
-let customCategories = nativeData?.categories || [];
-if (!nativeData) {
-  try {
-    customCategories = JSON.parse(localStorage.getItem('braino-preview-categories') || '[]');
-    if (!Array.isArray(customCategories)) customCategories = [];
-  } catch {}
-}
-const openField = new Map(),
-  inlineDrafts = new Map(),
-  notesOpen = new Set(),
-  collapsedDays = new Set();
-const defaultBucket = () => (bucket === 'all' || bucket === 'none' ? '' : bucket);
-const reduce = () =>
-  matchMedia('(prefers-reduced-motion: reduce)').matches || document.body.classList.contains('reduce-motion');
-const save = () => {
-  if (nativeData) {
-    if (nativeData.readOnly) {
-      announce('Tasks could not be loaded. Reopen Braino before editing.', { sticky: true });
-      return;
-    }
-    postNative({ type: 'save', tasks });
-    return;
-  }
-  try {
-    localStorage.setItem(key, JSON.stringify(tasks));
-  } catch {
-    announce('Storage unavailable. Changes last for this visit.');
-  }
-};
-let announceTimer;
-// Messages clear themselves; problems stay until something replaces them.
-const announce = (text, { sticky = false } = {}) => {
-  clearTimeout(announceTimer);
-  $('.status span').textContent = text;
-  if (!sticky) announceTimer = setTimeout(() => ($('.status span').textContent = ''), 6000);
-};
-const undoLabels = {
-  complete: 'Undo complete',
-  delete: 'Undo delete',
-  move: 'Undo move',
-  category: 'Undo category change',
-};
-function setUndo(action) {
-  lastUndo = action;
-  const button = $('.status button');
-  button.hidden = !action;
-  button.textContent = action ? undoLabels[action.kind] : 'Undo';
-}
+import { draw } from './view.mjs';
+
+const native = window.brainoNativeData;
 const postNative = (message) => window.webkit.messageHandlers.braino.postMessage(message);
-const allCategories = () =>
-  [...new Set([...customCategories, ...tasks.map((t) => t.bucket).filter(Boolean)])].sort();
-/** Returns the existing spelling when the category is already known. */
-function addCategory(name) {
-  const existing = findCategory(allCategories(), name);
-  if (existing) return existing;
-  customCategories = [...customCategories, name];
-  saveCategories();
-  return name;
+const previewKey = 'braino-preview-v3';
+const wide = 620;
+const spring = 'cubic-bezier(.2,1.25,.4,1)';
+
+/** What the browser preview starts with. The Mac app starts with whatever is saved. */
+function demo() {
+  const today = dayKey(),
+    goal = 'goal-ten-users';
+  return {
+    tasks: [
+      captureTask('Send the invoice', { date: today, bucket: 'Work' }),
+      captureTask('Call the dentist', { date: today }),
+      captureTask('Draft the launch post', { date: addDays(today, 2), goal }),
+      captureTask('Learn to make focaccia', { plan: 'someday' }),
+    ],
+    goals: [{ id: goal, title: 'Reach ten users', when: quarterOf(), created: today }],
+    categories: ['Work'],
+  };
 }
-function saveCategories() {
-  if (nativeData) {
-    if (!nativeData.readOnly) postNative({ type: 'categories', categories: customCategories });
-    return;
-  }
+function load() {
+  if (native) return native;
   try {
-    localStorage.setItem('braino-preview-categories', JSON.stringify(customCategories));
+    const stored = JSON.parse(localStorage.getItem(previewKey));
+    if (stored) return stored;
+    const earlier = JSON.parse(localStorage.getItem('braino-preview-v2'));
+    if (earlier) return { tasks: earlier };
   } catch {}
+  return demo();
 }
-const formatDate = (key, options = { weekday: 'long', month: 'short', day: 'numeric' }) =>
-  new Intl.DateTimeFormat(undefined, options).format(parseDay(key));
-function option(value, label) {
-  const o = document.createElement('option');
-  o.value = value;
-  o.textContent = label;
-  return o;
-}
-function refreshBuckets() {
-  const categories = allCategories();
-  const filter = $('#bucket-filter');
-  $('.bucket-filter').hidden = !categories.length;
-  filter.replaceChildren(
-    option('all', 'All'),
-    option('none', 'Uncategorized'),
-    ...categories.map((c) => option(c, c)),
-    option('__new__', '＋ New category…'),
-    option('__edit__', 'Edit categories…'),
-  );
-  if (bucket !== 'all' && bucket !== 'none' && !categories.includes(bucket)) bucket = 'all';
-  filter.value = bucket;
-  const captureCategory = $('#capture-category');
-  captureCategory.replaceChildren(option('', 'No category'), ...categories.map((c) => option(c, c)));
-  captureCategory.value = $('#new-bucket').value;
-  renderCategoryMenu(categories);
-}
-const finishingSince = new Map();
-/** The task that takes this one's place when it leaves: the next row, or the one above. */
-function neighbourId(id) {
-  const rows = [
-    ...document.querySelectorAll('.tasks .task:not(.finishing), .tasks .task[data-id="' + id + '"]'),
-  ];
-  const index = rows.findIndex((row) => row.dataset.id === id);
-  return (rows[index + 1] || rows[index - 1])?.dataset.id;
-}
-function focusTask(id) {
-  const check = id && document.querySelector(`.tasks [data-id="${id}"] .check`);
-  if (check) check.focus();
-  else focusCapture();
-}
-function complete(task) {
-  if (pending.has(task.id)) return;
-  if (task.completed) {
-    Object.assign(task, toggleTask(task));
-    save();
-    render();
-    announce('Task reopened.');
-    return;
+
+export class Braino {
+  constructor(host) {
+    const data = load(),
+      goals = normalizeGoals(data.goals),
+      // A step whose goal is gone would show up nowhere, so it becomes an ordinary task.
+      tasks = normalize(data.tasks || []).map((t) =>
+        t.goal && !goals.some((g) => g.id === t.goal) ? { ...t, goal: null } : t,
+      ),
+      setup = data.setup || {},
+      categories = [
+        ...new Set([...(data.categories || []), ...tasks.map((t) => t.bucket).filter(Boolean)]),
+      ].sort();
+    this.host = host;
+    this.state = {
+      // Saved
+      tasks,
+      goals,
+      categories,
+      views: normalizeViews(setup.views, categories),
+      remind: ['Mondays', 'Monthly', 'Never'].includes(setup.remind) ? setup.remind : 'Mondays',
+      nudged: setup.nudged || null,
+      seen: !!setup.seen, // Whether assistants may read the list.
+      pinned: !!data.floating,
+      // On screen
+      day: dayKey(),
+      view: 'today',
+      span: quarterOf(),
+      width: innerWidth,
+      height: innerHeight,
+      drafts: {},
+      asText: {},
+      halves: {}, // Steps typed but not added yet, by goal.
+      leaving: {}, // Rows on their way out: { kind, height, token, open }.
+      fresh: {},
+      kept: [], // Goals carried on today, which still answer in the quarter they left.
+      welcome: data.welcome || 'done',
+      shortcut: data.shortcut || '⌃ Space',
+      helper: data.helper || '/Applications/Braino.app/Contents/MacOS/braino-mcp',
+      assistants: data.assistants || [],
+      assistant: null,
+      problem: data.error || '',
+      ghosts: [],
+    };
+    this.readOnly = !!data.readOnly;
+    this.history = [];
+    this.effects = [];
+    this.saved = this.toSave();
+    this.state.nudge = this.nextNudge();
+    this.want = 'new-today';
+    this.render();
+    this.listen();
   }
-  const finish = () => {
-    pending.delete(task.id);
-    finishingSince.delete(task.id);
-    task = tasks.find((t) => t.id === task.id);
-    if (!task) return;
-    // Only take focus back to the list if the person has not moved on to something else.
-    const active = document.activeElement;
-    const own = document.querySelector(`.tasks [data-id="${task.id}"]`);
-    const idle = !active || active === document.body || !!own?.contains(active);
-    const next = neighbourId(task.id);
-    const before = captureDragLayout();
-    task.completed = true;
-    task.completedAt = new Date().toISOString();
-    save();
-    setUndo({ kind: 'complete', id: task.id });
-    render();
-    animateDragLayout(before);
-    announce('A little lighter. Task completed.');
-    if (view === 'Today' && !activeTasks(tasks, 'Today', null, 'all').length) gatherBrain();
-    if (idle) focusTask(next);
-  };
-  if (reduce()) {
-    finish();
-    return;
+
+  // ---------- drawing
+  set(changes) {
+    this.state = { ...this.state, ...changes };
+    if (this.queued) return;
+    this.queued = true;
+    queueMicrotask(() => this.render());
   }
-  const row = document.querySelector(`[data-id="${task.id}"]`);
-  row?.classList.add('finishing');
-  row?.querySelector('.check')?.setAttribute('disabled', '');
-  pending.set(task.id, setTimeout(finish, 480));
-  finishingSince.set(task.id, performance.now());
-}
-function row(task, history = false) {
-  const item = document.createElement('article');
-  item.className = 'task' + (history ? ' completed' : '') + (pending.has(task.id) ? ' finishing' : '');
-  item.dataset.id = task.id;
-  // A redraw partway through picks the animation up where it was.
-  if (finishingSince.has(task.id))
-    item.style.setProperty('--elapsed', `${finishingSince.get(task.id) - performance.now()}ms`);
-  const check = document.createElement('button');
-  check.className = 'check';
-  check.disabled = pending.has(task.id);
-  check.append(svg('check'));
-  check.setAttribute('aria-label', (history ? 'Reopen ' : 'Complete ') + task.title);
-  check.onclick = () => complete(task);
-  const body = document.createElement('div');
-  body.className = 'taskbody';
-  const wrap = document.createElement('span');
-  wrap.className = 'title-wrap';
-  const title = document.createElement('textarea');
-  title.className = 'title inline-title';
-  title.value = task.title;
-  title.rows = 1;
-  title.setAttribute('aria-label', 'Task title for ' + task.title);
-  let originalTitle = task.title;
-  const sizeTitle = () => {
-    title.style.height = 'auto';
-    title.style.height = Math.max(20, title.scrollHeight) + 'px';
-  };
-  title.onfocus = () => (originalTitle = task.title);
-  title.oninput = () => {
-    task.title = title.value;
-    save();
-    sizeTitle();
-  };
-  title.onblur = () => {
-    task.title = title.value.trim() || originalTitle;
-    title.value = task.title;
-    save();
-    sizeTitle();
-  };
-  title.onkeydown = (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      title.blur();
+  render() {
+    this.queued = false;
+    mount(this.host, [draw(this)]);
+    this.el = this.host.firstElementChild;
+    this.settle();
+    this.save();
+  }
+  find(selector) {
+    return this.el?.querySelector(selector);
+  }
+  finds(selector) {
+    return this.el ? [...this.el.querySelectorAll(selector)] : [];
+  }
+  calm() {
+    return matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+  later(ms, act) {
+    this.effects.push(setTimeout(act, ms));
+  }
+  /** Where something is, measured from the window’s corner. */
+  box(node) {
+    const a = node.getBoundingClientRect(),
+      b = this.el.getBoundingClientRect();
+    return { x: a.left - b.left, y: a.top - b.top, w: a.width, h: a.height };
+  }
+
+  /** After each draw: finish what needs real sizes, and put focus where it was asked for. */
+  settle() {
+    const s = this.state;
+    if (this.stepMark && s.step !== this.stepMark.id) this.sealStep(true);
+    if (this.tops) {
+      const before = this.tops;
+      this.tops = null;
+      this.glideRows(before);
     }
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      title.value = originalTitle;
-      task.title = originalTitle;
-      save();
-      title.blur();
+    if (this.slid !== s.view + JSON.stringify(s.views)) this.slideTabs(240);
+    const at = [s.view, s.span, s.panel].join();
+    if (this.at && this.at !== at) for (const list of this.finds('[data-list]')) list.scrollTop = 0;
+    this.at = at;
+    for (const area of this.finds('textarea')) {
+      area.style.height = '20px';
+      area.style.height = area.scrollHeight + 'px';
     }
-  };
-  requestAnimationFrame(sizeTitle);
-  const scratch = document.createElement('span');
-  scratch.className = 'scratch';
-  scratch.setAttribute('aria-hidden', 'true');
-  // Repeats the title invisibly, so the line follows the words across every wrapped line.
-  const words = document.createElement('span');
-  words.textContent = task.title;
-  scratch.append(words);
-  wrap.append(title, scratch);
-  body.append(wrap);
-  let noteDisclosure = null;
-  if (task.notes && !expanded.has(task.id)) {
-    const panel = document.createElement('div');
-    panel.className = 'notes-panel' + (notesOpen.has(task.id) ? ' open' : '');
-    panel.setAttribute('aria-hidden', !notesOpen.has(task.id));
-    const inner = document.createElement('div');
-    inner.className = 'notes-inner';
-    inner.inert = !notesOpen.has(task.id);
-    const note = document.createElement('textarea');
-    note.className = 'inline-note';
-    note.value = task.notes;
-    note.rows = 1;
-    note.placeholder = 'Add a note…';
-    note.setAttribute('aria-label', 'Note for ' + task.title);
-    let original = task.notes;
-    const sizeNote = () => {
-      note.style.height = 'auto';
-      note.style.height = Math.max(19, note.scrollHeight) + 'px';
-    };
-    note.onfocus = () => {
-      original = task.notes;
-      sizeNote();
-    };
-    note.oninput = () => {
-      task.notes = note.value;
-      save();
-      sizeNote();
-    };
-    note.onblur = () => {
-      if (task.notes !== original) announce('Note saved.');
-    };
-    note.onkeydown = (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-        e.preventDefault();
-        note.blur();
+    if (this.seek && s.view === 'goals') {
+      const row = this.find(`[data-row="${this.seek}"]`);
+      this.seek = null;
+      if (row) this.reveal(row);
+    }
+    this.measureEdges();
+    clearTimeout(this.edgeTimer);
+    this.edgeTimer = setTimeout(() => this.measureEdges(), 260);
+    if (this.landed) {
+      const { landed, from } = this;
+      this.landed = this.from = null;
+      this.land(landed, from);
+    }
+    this.placeFocus();
+  }
+  placeFocus() {
+    const { want, still } = this;
+    this.want = null;
+    this.still = false;
+    if (want) {
+      const target = this.find(`[data-k="${want}"]`) || this.find(`[data-k="new-${this.state.view}"]`);
+      if (!target) return;
+      target.focus({ preventScroll: true });
+      if (want === 'edit') target.setSelectionRange(target.value.length, target.value.length);
+      // What opens around it takes a moment to reach its size.
+      if (want === 'edit' || want === 'day-on' || want.startsWith('step'))
+        setTimeout(() => target.isConnected && this.reveal(target), 190);
+      if (!still) this.reveal(target);
+    } else if (this.undone) {
+      this.undone = false;
+      const { edit, view } = this.state;
+      if (document.activeElement && document.activeElement !== document.body) return;
+      const key = edit ? (edit.goal ? 'step-' + edit.id : 'edit') : 'new-' + view;
+      (this.find(`[data-k="${key}"]`) || this.find(`[data-k="tab-${view}"]`))?.focus({
+        preventScroll: true,
+      });
+    }
+  }
+  slideTabs(ms) {
+    const bar = this.find('.tabs'),
+      tab = bar?.querySelector('[aria-selected="true"]');
+    if (!tab) return;
+    this.slid = this.state.view + JSON.stringify(this.state.views);
+    bar.style.setProperty('--slide', ms + 'ms');
+    bar.style.setProperty('--tab-x', tab.offsetLeft + 'px');
+    bar.style.setProperty('--tab-w', tab.offsetWidth + 'px');
+  }
+  /** Remember where the rows are, so the next draw can move them instead of making them jump. */
+  rise() {
+    this.tops = {};
+    for (const row of this.finds('[data-rows] > [data-row]')) this.tops[row.dataset.row] = this.box(row).y;
+  }
+  glideRows(before) {
+    if (this.calm()) return;
+    for (const row of this.finds('[data-rows] > [data-row]')) {
+      if (this.state.drag?.id === row.dataset.row || !(row.dataset.row in before)) continue;
+      const y = before[row.dataset.row] - this.box(row).y;
+      if (Math.abs(y) > 1)
+        row.animate([{ transform: `translateY(${y}px)` }, { transform: 'none' }], {
+          duration: 220,
+          easing: 'cubic-bezier(.3,0,.2,1)',
+        });
+    }
+  }
+  /** Rows never sit half hidden behind the add box, and pinned goal names show when they are pinned. */
+  measureEdges() {
+    for (const list of this.finds('[data-list]')) {
+      const more = list.scrollHeight - list.scrollTop - list.clientHeight > 4;
+      list.dataset.more = more ? 1 : 0;
+      const dock = list.querySelector('.dock')?.getBoundingClientRect().top;
+      const room = (node) => (dock === undefined ? 99 : dock - node.getBoundingClientRect().top);
+      const marks = [...list.querySelectorAll('.group-title,[data-row]')];
+      const hidden = new Map();
+      for (const row of marks)
+        if (row.dataset.row) hidden.set(row, more && room(row) < 38 && !row.classList.contains('editing'));
+      marks.forEach((node, index) => {
+        if (!node.dataset.row) hidden.set(node, more && (room(node) < 30 || !!hidden.get(marks[index + 1])));
+      });
+      for (const [node, hide] of hidden) node.dataset.peek = hide ? 1 : 0;
+      for (const name of list.querySelectorAll('.goal-head')) {
+        const card = name.closest('[data-row]').getBoundingClientRect();
+        name.dataset.stuck = name.getBoundingClientRect().top - card.top > 14 ? 1 : 0;
       }
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        task.notes = original;
-        note.value = original;
-        save();
-        sizeNote();
-        note.blur();
-      }
-    };
-    inner.append(note);
-    requestAnimationFrame(sizeNote);
-    panel.append(inner);
-    body.append(panel);
-    noteDisclosure = document.createElement('button');
-    noteDisclosure.className = 'note-toggle';
-    noteDisclosure.title = notesOpen.has(task.id) ? 'Hide notes' : 'Show notes';
-    noteDisclosure.setAttribute('aria-expanded', notesOpen.has(task.id));
-    noteDisclosure.setAttribute('aria-label', 'Notes for ' + task.title);
-    noteDisclosure.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>';
-    noteDisclosure.onclick = () => {
-      const open = !notesOpen.has(task.id);
-      open ? notesOpen.add(task.id) : notesOpen.delete(task.id);
-      noteDisclosure.setAttribute('aria-expanded', open);
-      noteDisclosure.title = open ? 'Hide notes' : 'Show notes';
-      panel.classList.toggle('open', open);
-      panel.setAttribute('aria-hidden', !open);
-      inner.inert = !open;
-    };
-  }
-  const meta = metaLine(task, history);
-  body.append(meta);
-  if (expanded.has(task.id)) body.append(editPanel(task, history, meta));
-  const more = document.createElement('button');
-  more.className = 'more';
-  more.append(svg('more'));
-  more.setAttribute('aria-label', 'Edit ' + task.title);
-  more.setAttribute('aria-expanded', expanded.has(task.id));
-  more.onclick = (e) => {
-    const opening = !expanded.has(task.id);
-    expanded.clear();
-    openField.clear();
-    if (opening) expanded.add(task.id);
-    const before = !opening && byPointer(e) ? captureDragLayout() : null;
-    render();
-    if (before) animateDragLayout(before);
-    if (opening && byPointer(e)) unfold(document.querySelector(`[data-id="${task.id}"] .task-details`));
-    document.querySelector(`[data-id="${task.id}"] .more`)?.focus({ preventScroll: true });
-  };
-  const controls = document.createElement('div');
-  controls.className = 'task-actions';
-  const remove = document.createElement('button');
-  remove.className = 'delete-task';
-  remove.type = 'button';
-  remove.title = 'Delete task';
-  remove.setAttribute('aria-label', 'Delete ' + task.title);
-  remove.innerHTML =
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"/></svg>';
-  remove.onclick = (e) => deleteTask(task, byPointer(e));
-  controls.append(remove);
-  if (noteDisclosure) controls.append(noteDisclosure);
-  controls.append(more);
-  if (!history) {
-    item.append(dragHandle(task, item));
-  }
-  item.append(check, body, controls);
-  return item;
-}
-function metaLine(task, history) {
-  const meta = [];
-  const shortDate = { month: 'short', day: 'numeric' };
-  const due = history ? null : dueLabel(task.dueDate);
-  if (task.dueDate) meta.push(due === 'today' ? 'Due today' : 'Due ' + formatDate(task.dueDate, shortDate));
-  if (!history && view === 'This week' && task.date > weekDays()[6])
-    meta.unshift(formatDate(task.date, { weekday: 'short', ...shortDate }));
-  if (task.bucket) meta.push(task.bucket);
-  if (history)
-    meta.push(
-      task.completedAt
-        ? formatDate(dayKey(task.completedAt), { month: 'short', day: 'numeric' })
-        : 'Completion date unavailable',
-    );
-  const m = document.createElement('div');
-  m.className = 'meta';
-  m.hidden = !meta.length;
-  if (meta.length) {
-    m.textContent = meta.join(' · ');
-    if (due === 'overdue') {
-      const flag = document.createElement('span');
-      flag.className = 'overdue';
-      flag.textContent = 'Overdue';
-      m.prepend(flag);
     }
   }
-  return m;
-}
-function textButton(label, className, onclick) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = className;
-  button.textContent = label;
-  button.onclick = onclick;
-  return button;
-}
-function closePanel(task) {
-  expanded.delete(task.id);
-  openField.delete(task.id);
-  render();
-  document.querySelector(`[data-id="${task.id}"] .more`)?.focus({ preventScroll: true });
-}
-/**
- * The three-dot panel. Moving is one tap; every other detail stays folded until chosen,
- * one at a time, and saves as it changes.
- */
-function editPanel(task, history, meta) {
-  const panel = document.createElement('div');
-  panel.className = 'task-details';
-  const refresh = () => {
-    const next = metaLine(task, history);
-    meta.replaceWith(next);
-    meta = next;
-  };
-  const move = (date, name, event) => {
-    const ghost = byPointer(event) ? ghostRow(task.id) : null;
-    expanded.delete(task.id);
-    openField.delete(task.id);
-    if (date) collapsedDays.delete(date);
-    finishMove(task.id, { date }, { message: 'Moved to ' + name + '.', still: !ghost });
-    // Fly only when the task has actually left this view.
-    if (ghost && !document.querySelector(`.tasks [data-id="${task.id}"]`)) flyToTab(ghost, date);
-    focusCapture();
-  };
-  if (!history) {
-    const chips = document.createElement('div');
-    chips.className = 'move-chips';
-    chips.setAttribute('role', 'group');
-    chips.setAttribute('aria-label', 'Move ' + task.title + ' to');
-    for (const { label, date } of planningChoices()) {
-      const chip = textButton(label, '', (e) => move(date, label, e));
-      chip.disabled = (task.date || null) === date;
-      chip.setAttribute('aria-pressed', chip.disabled);
-      if (date) chip.title = formatDate(date);
-      chips.append(chip);
-    }
-    panel.append(chips);
-  }
-  const fields = {
-    day: ['Pick a day', () => dayField(task, move)],
-    note: ['Note', () => noteField(task)],
-    due: ['Due date', () => dueField(task, refresh)],
-    category: ['Category', () => categoryField(task)],
-  };
-  const links = document.createElement('div');
-  links.className = 'detail-links';
-  const slot = document.createElement('div');
-  slot.className = 'detail-slot';
-  const show = (name, focus) => {
-    name ? openField.set(task.id, name) : openField.delete(task.id);
-    slot.hidden = !name;
-    slot.replaceChildren(...(name ? [fields[name][1]()] : []));
-    for (const link of links.children) link.setAttribute('aria-expanded', link.dataset.field === name);
-    if (focus) slot.querySelector('textarea, input, button')?.focus({ preventScroll: true });
-  };
-  for (const [name, [label]] of Object.entries(fields)) {
-    if (history && name === 'day') continue;
-    const link = textButton(label, '', (e) => {
-      const opening = openField.get(task.id) !== name;
-      show(opening ? name : null, true);
-      if (opening && byPointer(e)) unfold(slot);
-    });
-    link.dataset.field = name;
-    links.append(link);
-  }
-  panel.append(links, slot);
-  show(openField.get(task.id));
-  panel.onkeydown = (e) => {
-    if (e.key === 'Escape' || (e.key === 'Enter' && (e.metaKey || e.ctrlKey))) {
-      e.preventDefault();
-      closePanel(task);
-    }
-  };
-  return panel;
-}
-function fieldRow(...controls) {
-  const row = document.createElement('div');
-  row.className = 'field-row';
-  row.append(...controls);
-  return row;
-}
-function dateInput(value, label) {
-  const input = document.createElement('input');
-  input.type = 'date';
-  input.min = '2000-01-01';
-  input.value = value || '';
-  input.setAttribute('aria-label', label);
-  return input;
-}
-function dayField(task, move) {
-  const input = dateInput(task.date, 'Move to another day');
-  // Typing a date reports each segment, so moving waits for the button or Return.
-  const go = textButton('Move', 'field-action', (e) => move(input.value, formatDate(input.value), e));
-  const update = () => (go.disabled = !input.value || !input.validity.valid || input.value === task.date);
-  input.oninput = update;
-  input.onkeydown = (e) => {
-    if (e.key === 'Enter' && !go.disabled) {
-      e.preventDefault();
-      go.click();
-    }
-  };
-  update();
-  return fieldRow(input, go);
-}
-function noteField(task) {
-  const note = document.createElement('textarea');
-  note.value = task.notes;
-  note.rows = 2;
-  note.placeholder = 'Add a little context…';
-  note.setAttribute('aria-label', 'Note for ' + task.title);
-  note.oninput = () => {
-    task.notes = note.value;
-    save();
-  };
-  return note;
-}
-function dueField(task, refresh) {
-  const input = dateInput(task.dueDate, 'Due date');
-  const clear = textButton('Clear', 'field-action', () => {
-    input.value = '';
-    apply(null);
-    input.focus();
-  });
-  const apply = (value) => {
-    task.dueDate = value;
-    clear.disabled = !value;
-    save();
-    refresh();
-  };
-  clear.disabled = !task.dueDate;
-  input.oninput = () => input.value && input.validity.valid && apply(input.value);
-  return fieldRow(input, clear);
-}
-function categoryField(task) {
-  const choose = (name) => {
-    task.bucket = name;
-    save();
-    render();
-    document.querySelector(`[data-id="${task.id}"] .category-choices button`)?.focus({ preventScroll: true });
-  };
-  const wrap = document.createElement('div');
-  wrap.className = 'category-choices';
-  for (const name of allCategories()) {
-    const chip = textButton(name, '', () => choose(task.bucket === name ? '' : name));
-    chip.setAttribute('aria-pressed', task.bucket === name);
-    wrap.append(chip);
-  }
-  const form = document.createElement('form');
-  const input = document.createElement('input');
-  input.placeholder = 'New category';
-  input.maxLength = 40;
-  input.setAttribute('aria-label', 'New category');
-  form.append(input);
-  form.onsubmit = (e) => {
-    e.preventDefault();
-    const name = input.value.trim();
-    if (name) choose(addCategory(name));
-  };
-  wrap.append(form);
-  return wrap;
-}
-function groupLabel(text, secondary) {
-  const el = document.createElement('div');
-  el.className = 'group-label';
-  el.textContent = text;
-  if (secondary) {
-    const span = document.createElement('span');
-    span.textContent = secondary;
-    el.append(span);
-  }
-  return el;
-}
-function updatePill() {
-  const nav = $('nav'),
-    active = nav.querySelector('.active'),
-    highlight = nav.querySelector('.pill-highlight');
-  if (!active || !highlight) return;
-  highlight.style.width = active.offsetWidth + 'px';
-  highlight.style.height = active.offsetHeight + 'px';
-  highlight.style.transform = `translate3d(${active.offsetLeft}px,${active.offsetTop}px,0)`;
-}
-function renderTabs() {
-  const nav = $('nav');
-  if (!nav.children.length) {
-    const highlight = document.createElement('span');
-    highlight.className = 'pill-highlight';
-    highlight.setAttribute('aria-hidden', 'true');
-    nav.append(highlight);
-    for (const [name, icon] of [
-      ['Today', 'sun'],
-      ['This week', 'week'],
-      ['Someday', 'someday'],
-    ]) {
-      const b = document.createElement('button');
-      b.dataset.view = name;
-      b.append(svg(icon), document.createTextNode(name));
-      b.onclick = (e) => {
-        if (view === name) return;
-        const order = [...nav.querySelectorAll('button')].map((tab) => tab.dataset.view);
-        const direction = Math.sign(order.indexOf(name) - order.indexOf(view));
-        view = name;
-        day = null;
-        resetCaptureOptions();
-        $('.tasks').scrollTop = 0;
-        render();
-        if (view === 'This week') requestAnimationFrame(() => anchorToday());
-        const area = $('.view-content');
-        for (const animation of area.getAnimations()) animation.cancel();
-        // The view arrives from the side of its tab; the window handles the height.
-        if (byPointer(e))
-          area.animate(
-            [
-              { opacity: 0, transform: `translateX(${direction * 14}px)` },
-              { opacity: 1, transform: 'none' },
-            ],
-            { duration: 220, easing: 'cubic-bezier(.22,1,.36,1)' },
-          );
-      };
-      nav.append(b);
-    }
-    new ResizeObserver(updatePill).observe(nav);
-  }
-  for (const b of nav.querySelectorAll('button')) {
-    b.classList.toggle('active', b.dataset.view === view);
-    b.setAttribute('aria-pressed', b.dataset.view === view);
-  }
-  updatePill();
-  requestAnimationFrame(() => nav.classList.add('ready'));
-}
-function weeklyDay(date, entries) {
-  const section = document.createElement('section');
-  section.className = 'week-day' + (date === dayKey() ? ' is-today' : '');
-  section.setAttribute('aria-label', formatDate(date));
-  const header = document.createElement('button');
-  header.type = 'button';
-  header.className = 'week-heading day-heading';
-  header.dataset.day = date;
-  header.setAttribute('aria-label', formatDate(date));
-  header.setAttribute('aria-expanded', !collapsedDays.has(date));
-  const name = document.createElement('strong');
-  name.textContent = date === dayKey() ? 'Today' : formatDate(date, { weekday: 'long' });
-  const number = document.createElement('span');
-  number.textContent = formatDate(date, { month: 'short', day: 'numeric' });
-  const count = document.createElement('span');
-  count.className = 'day-count';
-  count.textContent = entries.length;
-  const arrow = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  arrow.setAttribute('viewBox', '0 0 16 16');
-  arrow.setAttribute('aria-hidden', 'true');
-  arrow.innerHTML = '<path d="m4 6 4 4 4-4"/>';
-  header.append(name, number, count, arrow);
-  section.append(header);
-  const panel = document.createElement('div');
-  panel.className = 'day-panel' + (collapsedDays.has(date) ? '' : ' open');
-  panel.setAttribute('aria-hidden', collapsedDays.has(date));
-  const inner = document.createElement('div');
-  inner.className = 'day-inner';
-  inner.inert = collapsedDays.has(date);
-  panel.append(inner);
-  section.append(panel);
-  header.onclick = () => {
-    const open = collapsedDays.has(date);
-    open ? collapsedDays.delete(date) : collapsedDays.add(date);
-    header.setAttribute('aria-expanded', open);
-    panel.classList.toggle('open', open);
-    panel.setAttribute('aria-hidden', !open);
-    inner.inert = !open;
-  };
-  for (const task of entries) inner.append(row(task));
-  const form = document.createElement('form');
-  form.className = 'inline-add';
-  const plus = document.createElement('span');
-  plus.textContent = '+';
-  plus.setAttribute('aria-hidden', 'true');
-  const input = document.createElement('input');
-  input.placeholder = 'add something';
-  input.setAttribute('aria-label', 'Add task for ' + formatDate(date));
-  input.dataset.day = date;
-  input.value = inlineDrafts.get(date) || '';
-  input.maxLength = 500;
-  input.oninput = () => inlineDrafts.set(date, input.value);
-  const button = document.createElement('button');
-  button.type = 'submit';
-  button.textContent = '↵';
-  button.setAttribute('aria-label', 'Save task for ' + formatDate(date));
-  form.append(plus, input, button);
-  form.onsubmit = (e) => {
-    e.preventDefault();
-    const title = input.value.trim();
-    if (!title) return;
-    tasks.push(
-      captureTask(title, 'This week', {
-        day: date,
-        bucket: bucket === 'all' || bucket === 'none' ? '' : bucket,
-      }),
-    );
-    inlineDrafts.delete(date);
-    save();
-    render();
-    document.querySelector(`.inline-add input[data-day="${date}"]`)?.focus();
-    announce('Added to ' + formatDate(date, { weekday: 'long' }) + '.');
-  };
-  inner.append(form);
-  return section;
-}
-/** Tasks planned beyond Sunday, so nothing moved to next week goes missing. */
-function laterCard(entries) {
-  const section = document.createElement('section');
-  section.className = 'week-day is-later';
-  section.setAttribute('aria-label', 'Later');
-  const header = document.createElement('div');
-  header.className = 'week-heading day-heading';
-  header.dataset.day = 'later';
-  const name = document.createElement('strong');
-  name.textContent = 'Later';
-  const hint = document.createElement('span');
-  hint.textContent = 'After Sunday';
-  const count = document.createElement('span');
-  count.className = 'day-count';
-  count.textContent = entries.length;
-  header.append(name, hint, count);
-  const panel = document.createElement('div');
-  panel.className = 'day-panel open';
-  const inner = document.createElement('div');
-  inner.className = 'day-inner';
-  for (const task of entries) inner.append(row(task));
-  panel.append(inner);
-  section.append(header, panel);
-  return section;
-}
-// First launch: capture something real, learn the shortcut, choose whether to open at login.
-// Each step is stored, so quitting halfway picks up in the same place.
-let welcomeStep = nativeData?.welcome || 'done';
-function setWelcomeStep(step) {
-  welcomeStep = step;
-  if (nativeData) postNative({ type: 'welcome', step });
-  renderWelcome();
-}
-function finishWelcome(message = 'You’re all set.') {
-  setWelcomeStep('done');
-  render();
-  focusCapture();
-  announce(message);
-}
-function renderWelcome() {
-  const card = $('.welcome');
-  card.hidden = !['shortcut', 'login'].includes(welcomeStep);
-  if (card.hidden) return;
-  const text = document.createElement('p');
-  const actions = document.createElement('div');
-  actions.className = 'welcome-actions';
-  if (welcomeStep === 'shortcut') {
-    const keys = document.createElement('kbd');
-    keys.textContent = $('.shortcut kbd').textContent;
-    text.append('Saved. Now press ', keys, ' to tuck Braino away, and again to bring it back.');
-    actions.append(
-      textButton('Use another shortcut', '', () => postNative({ type: 'settings' })),
-      textButton('Skip', '', () => setWelcomeStep('login')),
-    );
-  } else {
-    text.textContent = 'Open Braino when your Mac starts, so it’s always one shortcut away?';
-    actions.append(
-      textButton('Open at login', 'primary', () => {
-        finishWelcome('');
-        postNative({ type: 'login' });
-      }),
-      textButton('Not now', '', () => finishWelcome()),
-    );
-  }
-  card.replaceChildren(text, actions);
-}
-// The Mac app calls this when the shortcut brings Braino back.
-window.brainoSummoned = () => {
-  if (welcomeStep === 'shortcut') setWelcomeStep('login');
-};
-
-/** Clicks animate; the same button pressed from the keyboard does not. */
-const byPointer = (event) => event?.detail > 0 && !reduce();
-function unfold(node) {
-  if (!node) return;
-  const height = node.getBoundingClientRect().height;
-  node.animate(
-    [
-      { height: '0px', opacity: 0, overflow: 'hidden' },
-      { height: height + 'px', opacity: 1, overflow: 'hidden' },
-    ],
-    { duration: 180, easing: 'cubic-bezier(.22,1,.36,1)' },
-  );
-}
-/** Leave a copy of a row behind while the real list updates underneath it. */
-function ghostRow(id) {
-  const source = document.querySelector(`.tasks [data-id="${id}"]`);
-  if (!source) return null;
-  const rect = source.getBoundingClientRect();
-  const ghost = source.cloneNode(true);
-  ghost.querySelector('.task-details')?.remove();
-  ghost.classList.add('row-ghost');
-  ghost.setAttribute('aria-hidden', 'true');
-  ghost.removeAttribute('data-id');
-  ghost.inert = true;
-  Object.assign(ghost.style, { left: rect.left + 'px', top: rect.top + 'px', width: rect.width + 'px' });
-  return ghost;
-}
-function playGhost(ghost, frames, options) {
-  document.body.append(ghost);
-  const animation = ghost.animate(frames, { fill: 'forwards', ...options });
-  animation.onfinish = animation.oncancel = () => ghost.remove();
-}
-function flyToTab(ghost, date) {
-  const name = date === null ? 'Someday' : date === dayKey() ? 'Today' : 'This week';
-  const tab = document.querySelector(`nav button[data-view="${name}"]`);
-  document.body.append(ghost);
-  const from = ghost.getBoundingClientRect(),
-    to = tab.getBoundingClientRect();
-  const x = to.left + to.width / 2 - (from.left + from.width / 2),
-    y = to.top + to.height / 2 - (from.top + from.height / 2);
-  playGhost(
-    ghost,
-    [
-      { transform: 'none', opacity: 1 },
-      { transform: `translate(${x}px,${y}px) scale(.2)`, opacity: 0 },
-    ],
-    { duration: 280, easing: 'cubic-bezier(.4,0,.2,1)' },
-  );
-  tab.animate([{ scale: 1 }, { scale: 1.08 }, { scale: 1 }], { delay: 200, duration: 220 });
-}
-/** Clearing Today gathers the brain from its pixels. */
-function gatherBrain() {
-  const img = $('.tasks .empty img');
-  if (!img || reduce()) return;
-  const { width, height } = img.getBoundingClientRect();
-  const cells = 8;
-  const stage = document.createElement('div');
-  stage.className = 'gather';
-  stage.setAttribute('aria-hidden', 'true');
-  Object.assign(stage.style, {
-    width: width + 'px',
-    height: height + 'px',
-    opacity: getComputedStyle(img).opacity,
-  });
-  for (let index = 0; index < cells * cells; index++) {
-    const x = ((index % cells) * width) / cells,
-      y = (Math.floor(index / cells) * height) / cells;
-    const piece = document.createElement('i');
-    Object.assign(piece.style, {
-      left: x + 'px',
-      top: y + 'px',
-      width: width / cells + 'px',
-      height: height / cells + 'px',
-      backgroundSize: `${width}px ${height}px`,
-      backgroundPosition: `${-x}px ${-y}px`,
-    });
-    const angle = Math.random() * Math.PI * 2,
-      distance = 30 + Math.random() * 50;
-    piece.animate(
-      [
-        {
-          transform: `translate(${Math.cos(angle) * distance}px,${Math.sin(angle) * distance}px)`,
-          opacity: 0,
-        },
-        { transform: 'none', opacity: 1 },
-      ],
-      { duration: 480, delay: Math.random() * 120, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'backwards' },
-    );
-    stage.append(piece);
-  }
-  img.replaceWith(stage);
-  setTimeout(() => stage.replaceWith(img), 640);
-}
-// The list asks the window for the height it wants, then fits whatever height it gets.
-let layoutQueued = false,
-  reportedHeight = 0;
-let glide = 0,
-  lastPointer = -Infinity;
-addEventListener('pointerdown', () => (lastPointer = performance.now()), { capture: true, passive: true });
-/** After a click the window glides to its new height; from the keyboard it is simply there. */
-function glideTo(height) {
-  cancelAnimationFrame(glide);
-  const from = innerHeight,
-    start = performance.now();
-  // Small steps are already part of an unfolding panel.
-  if (reduce() || start - lastPointer > 900 || Math.abs(height - from) < 24) {
-    postNative({ type: 'layout', height });
-    return;
-  }
-  const step = (now) => {
-    const progress = Math.min(1, Math.max(0, now - start) / 200);
-    postNative({ type: 'layout', height: from + (height - from) * (1 - (1 - progress) ** 4) });
-    if (progress < 1) glide = requestAnimationFrame(step);
-  };
-  glide = requestAnimationFrame(step);
-}
-function reportLayout() {
-  if (!nativeData || layoutQueued) return;
-  layoutQueued = true;
-  requestAnimationFrame(() => {
-    layoutQueued = false;
-    const list = $('.tasks');
-    const listHeight = list.offsetHeight;
-    // Layout sizes, not drawn positions: views animate while this runs. The footer is added
-    // separately because it moves down with a taller window.
-    const area = $('.view-content');
-    let content = area.offsetHeight;
-    for (let node = area; node; node = node.offsetParent) content += node.offsetTop;
-    const rest = content + $('footer').offsetHeight - listHeight;
-    document.documentElement.style.setProperty('--list-room', Math.max(60, innerHeight - rest) + 'px');
-    updateFade();
-    const capped = getComputedStyle(list).maxHeight !== 'none';
-    const most = expanded.size ? 440 : 360;
-    const wanted = !capped ? listHeight : view === 'This week' ? 320 : Math.min(most, list.scrollHeight);
-    const height = Math.ceil(rest + wanted);
-    // Unchanged content never overrides a height the person dragged the window to.
-    if (height === reportedHeight) return;
-    reportedHeight = height;
-    glideTo(height);
-  });
-}
-function render() {
-  renderedDay = dayKey();
-  if (pointerReorder) endPointerReorder(false);
-  refreshBuckets();
-  renderTabs();
-  $('h1').textContent = view;
-  $('.days').hidden = true;
-  const shown = activeTasks(tasks, view, null, bucket);
-  $('.count').textContent = shown.length;
-  $('.count').hidden = !shown.length;
-  if (welcomeStep === 'capture' && tasks.length) setWelcomeStep('shortcut');
-  const list = $('.tasks');
-  const typing = document.activeElement?.matches('.tasks textarea') ? document.activeElement : null;
-  const typingIn = typing && {
-    selector: `[data-id="${typing.closest('.task').dataset.id}"] textarea.${typing.classList[typing.classList.length - 1]}`,
-    range: [typing.selectionStart, typing.selectionEnd],
-  };
-  const scrolled = list.scrollTop;
-  list.replaceChildren();
-  list.classList.toggle('weekly', view === 'This week');
-  $('.capture-wrap').hidden = view === 'This week';
-  if (view === 'This week') {
-    for (const date of weekDays())
-      list.append(
-        weeklyDay(
-          date,
-          shown.filter((t) => t.date === date),
-        ),
-      );
-    const later = laterTasks(tasks, bucket);
-    if (later.length) list.append(laterCard(later));
-  } else for (const t of shown) list.append(row(t));
-  if (!shown.length && view !== 'This week') {
-    const empty = document.createElement('div');
-    empty.className = 'empty';
-    const img = document.createElement('img');
-    img.src = './icon.png';
-    img.alt = '';
-    const h = document.createElement('h2');
-    h.textContent = view === 'Today' ? 'A little breathing room.' : 'Let an idea land here.';
-    const p = document.createElement('p');
-    p.textContent = 'Add one thing below. Take it at your pace.';
-    empty.append(img, h, p);
-    if (welcomeStep === 'capture') {
-      h.textContent = 'What’s on your mind?';
-      p.textContent = 'Type one small thing below, then press Return.';
-      empty.append(textButton('Skip intro', 'skip-welcome', () => finishWelcome()));
-    }
-    list.append(empty);
-  }
-  renderHistory();
-  if (view === 'This week') requestAnimationFrame(layoutWeekTail);
-  list.scrollTop = scrolled;
-  const resumed = typingIn && list.querySelector(typingIn.selector);
-  if (resumed) {
-    resumed.focus({ preventScroll: true });
-    resumed.setSelectionRange(...typingIn.range);
-  }
-  updateFade();
-  rowSizes.disconnect();
-  for (const row of list.children) rowSizes.observe(row);
-  reportLayout();
-  requestAnimationFrame(() => {
-    if (expanded.size) showOpenPanel();
-    updateFade();
-  });
-}
-/** An open panel is never left half hidden in a short list. */
-function showOpenPanel() {
-  $('.tasks .task-details')?.closest('.task').scrollIntoView({ block: 'nearest' });
-}
-// Rows grow without a redraw when a detail opens or a title wraps.
-const rowSizes = new ResizeObserver(() => {
-  reportLayout();
-  updateFade();
-});
-/** A soft edge shows there is more list below. */
-function updateFade() {
-  const list = $('.tasks');
-  // Whatever width macOS gives the scrollbar, cards keep the same right edge.
-  list.style.setProperty('--bar', list.offsetWidth - list.clientWidth + 'px');
-  list.classList.toggle('fades', list.scrollHeight - list.scrollTop - list.clientHeight > 4);
-}
-$('.tasks').addEventListener('scroll', updateFade, { passive: true });
-function renderHistory() {
-  $('.completed-section').hidden = !tasks.some((t) => t.completed);
-  const history = completedTasks(tasks, $('#history-range').value, $('#from').value, $('#to').value, bucket);
-  $('.completed-count').textContent = tasks.filter(
-    (t) => t.completed && (bucket === 'all' || (bucket === 'none' ? !t.bucket : t.bucket === bucket)),
-  ).length;
-  const target = $('.history');
-  target.replaceChildren();
-  let lastDay;
-  for (const task of history) {
-    const key = task.completedAt ? dayKey(task.completedAt) : 'unknown';
-    if (key !== lastDay) {
-      target.append(
-        groupLabel(
-          key === 'unknown' ? 'Earlier · date unavailable' : key === dayKey() ? 'Today' : formatDate(key),
-        ),
-      );
-      lastDay = key;
-    }
-    target.append(row(task, true));
-  }
-  if (!history.length) {
-    const msg = document.createElement('p');
-    msg.className = 'history-empty';
-    msg.textContent =
-      $('#history-range').value === 'custom' && $('#from').value > $('#to').value
-        ? 'Choose an end date on or after the start date.'
-        : 'No completed tasks in this range. They’ll be here when you need them.';
-    target.append(msg);
-  }
-}
-let readLiterally = false;
-/** What the capture field will save, combining typed shortcuts with the options below it. */
-function readCapture() {
-  const text = $('#new-task').value;
-  return readLiterally ? { title: text.trim() } : parseCapture(text, allCategories());
-}
-const relativeDay = (date) => {
-  if (date === null) return 'Someday';
-  if (date === dayKey()) return 'Today';
-  if (date === addDays(dayKey(), 1)) return 'Tomorrow';
-  return formatDate(date, { weekday: 'short', month: 'short', day: 'numeric' });
-};
-function previewCapture() {
-  const { date, dueDate, bucket: category } = readCapture();
-  const parts = [];
-  if (date !== undefined) parts.push(relativeDay(date));
-  if (dueDate) parts.push('Due ' + relativeDay(dueDate));
-  if (category) parts.push(category);
-  const preview = $('.capture-preview');
-  preview.hidden = !parts.length;
-  preview.querySelector('span').textContent = parts.join(' · ');
-}
-$('#new-task').oninput = () => {
-  if (!$('#new-task').value) readLiterally = false;
-  previewCapture();
-};
-$('.capture-preview button').onclick = () => {
-  readLiterally = true;
-  previewCapture();
-  $('#new-task').focus();
-};
-$('.capture').onsubmit = (e) => {
-  e.preventDefault();
-  const typed = readCapture();
-  if (!typed.title) return;
-  const task = captureTask(typed.title, view, {
-    dueDate: typed.dueDate || $('#new-date').value || null,
-    bucket: typed.bucket ? addCategory(typed.bucket) : $('#new-bucket').value.trim(),
-  });
-  if (typed.date !== undefined) task.date = typed.date;
-  tasks.unshift(task);
-  $('#new-task').value = '';
-  readLiterally = false;
-  previewCapture();
-  resetCaptureOptions();
-  save();
-  render();
-  $('.tasks').scrollTop = 0;
-  $('#new-task').focus();
-  announce(typed.date === undefined ? 'Added. One thing at a time.' : `Added to ${relativeDay(typed.date)}.`);
-};
-$('.capture-options').onclick = (e) => {
-  const el = $('.capture-details');
-  el.hidden = !el.hidden;
-  $('.capture-options').setAttribute('aria-expanded', !el.hidden);
-  if (!el.hidden && byPointer(e)) unfold(el);
-};
-$('#bucket-filter').onchange = (e) => {
-  if (e.target.value === '__new__') {
-    $('#bucket-filter').value = bucket;
-    $('.new-category').hidden = false;
-    $('.new-category input').focus();
-    return;
-  }
-  if (e.target.value === '__edit__') {
-    $('#bucket-filter').value = bucket;
-    openCategoryManager();
-    return;
-  }
-  bucket = e.target.value;
-  resetCaptureOptions();
-  render();
-};
-$('.disclosure').onclick = (e) => {
-  const el = $('.completed-panel');
-  el.hidden = !el.hidden;
-  $('.disclosure').setAttribute('aria-expanded', !el.hidden);
-  if (el.hidden) return;
-  if (byPointer(e)) unfold(el);
-  setTimeout(() => el.scrollIntoView({ block: 'nearest', behavior: reduce() ? 'auto' : 'smooth' }), 260);
-};
-$('#history-range').onchange = () => {
-  $('.custom-dates').hidden = $('#history-range').value !== 'custom';
-  renderHistory();
-};
-for (const el of [$('#from'), $('#to')]) el.onchange = renderHistory;
-$('#from').value = addDays(dayKey(), -6);
-$('#to').value = dayKey();
-$('.pin').onclick = () => {
-  const on = $('.pin').classList.toggle('active');
-  $('.pin').setAttribute('aria-pressed', on);
-  if (nativeData) {
-    postNative({ type: 'pin', enabled: on });
-    return;
-  }
-  announce('Keep on top pins Braino above other windows in the Mac app. This is a browser preview.');
-};
-$('.status button').onclick = (e) => {
-  const before = byPointer(e) ? captureDragLayout() : null;
-  undoLast();
-  if (!before) return;
-  animateDragLayout(before);
-  // What comes back fades into the space its neighbours make.
-  for (const node of document.querySelectorAll('.tasks .task'))
-    if (!before.has(dragLayoutKey(node)))
-      node.animate(
-        [
-          { opacity: 0, transform: 'scale(.98)' },
-          { opacity: 1, transform: 'none' },
-        ],
-        {
-          duration: 180,
-          easing: 'cubic-bezier(.22,1,.36,1)',
-        },
-      );
-};
-function undoLast() {
-  if (!lastUndo) return;
-  const undone = lastUndo.kind;
-  if (lastUndo.kind === 'delete') {
-    if (!tasks.some((t) => t.id === lastUndo.task.id))
-      tasks.splice(Math.min(lastUndo.index, tasks.length), 0, lastUndo.task);
-  } else if (lastUndo.kind === 'move') {
-    tasks = restoreTaskOrder(tasks, lastUndo.order, lastUndo.id, lastUndo.date);
-  } else if (undone === 'category') {
-    const { ids, from, to, categories } = lastUndo;
-    for (const t of tasks) if (ids.has(t.id) && t.bucket === to) t.bucket = from;
-    customCategories = categories;
-    saveCategories();
-  } else {
-    const task = tasks.find((t) => t.id === lastUndo.id);
-    if (task) {
-      task.completed = false;
-      task.completedAt = null;
-    }
-  }
-  save();
-  render();
-  setUndo(null);
-  announce(undone === 'category' ? 'Category restored.' : 'Task restored.');
-  $('.category-manager').hidden = true;
-}
-$('#reset').onclick = () => {
-  for (const id of pending.values()) clearTimeout(id);
-  pending.clear();
-  tasks = demo();
-  setUndo(null);
-  expanded.clear();
-  bucket = 'all';
-  save();
-  render();
-  announce('Demo reset.');
-};
-$('#motion').onclick = () => {
-  const on = document.body.classList.toggle('reduce-motion');
-  $('#motion').setAttribute('aria-pressed', on);
-  $('#motion').textContent = on ? 'Motion reduced' : 'Reduce motion';
-};
-document.addEventListener('keydown', (e) => {
-  if (!nativeData && e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && e.code === 'Space') {
-    e.preventDefault();
-    focusCapture();
-  }
-});
-$('#history-range').value = 'week';
-save();
-render();
-
-$('.new-category').onsubmit = (e) => {
-  e.preventDefault();
-  const input = $('.new-category input'),
-    name = input.value.trim();
-  if (!name) return;
-  const existing = findCategory(allCategories(), name);
-  addCategory(name);
-  input.value = '';
-  $('.new-category').hidden = true;
-  render();
-  announce(existing ? `“${existing}” already exists.` : `“${name}” is ready to use on any task.`);
-  $('.category-trigger').focus();
-};
-$('.cancel-category').onclick = () => {
-  $('.new-category').hidden = true;
-  $('.new-category input').value = '';
-  $('.category-trigger').focus();
-};
-$('.new-category input').onkeydown = (e) => {
-  if (e.key === 'Escape') {
-    e.preventDefault();
-    $('.cancel-category').click();
-  }
-};
-
-$('#capture-category').onchange = (e) => {
-  $('#new-bucket').value = e.target.value;
-};
-
-function resetCaptureOptions() {
-  $('#new-date').value = '';
-  $('#new-bucket').value = $('#capture-category').value = defaultBucket();
-  $('.capture-details').hidden = true;
-  $('.capture-options').setAttribute('aria-expanded', 'false');
-}
-function openCategoryManager() {
-  const manager = $('.category-manager');
-  manager.hidden = false;
-  renderCategoryManager();
-  manager.querySelector('input')?.focus();
-}
-function changeCategory(from, to) {
-  const ids = new Set(tasks.filter((t) => t.bucket === from).map((t) => t.id));
-  const previous = customCategories;
-  const result = replaceCategory(tasks, allCategories(), from, to);
-  tasks = result.tasks;
-  customCategories = result.categories;
-  if (bucket === from) bucket = result.name || 'all';
-  if ($('#new-bucket').value === from) $('#new-bucket').value = result.name;
-  setUndo({ kind: 'category', ids, from, to: result.name, categories: previous });
-  saveCategories();
-  save();
-  render();
-  renderCategoryManager();
-  announce(result.name ? `Renamed to “${result.name}”.` : `“${from}” deleted. Its tasks are kept.`);
-}
-function renderCategoryManager() {
-  const manager = $('.category-manager');
-  const close = () => {
-    manager.hidden = true;
-    $('.category-trigger').focus();
-  };
-  const rows = allCategories().map((name) => {
-    const form = document.createElement('form');
-    const input = document.createElement('input');
-    input.value = name;
-    input.maxLength = 40;
-    input.setAttribute('aria-label', 'Rename ' + name);
-    const rename = document.createElement('button');
-    rename.type = 'submit';
-    rename.textContent = 'Rename';
-    rename.disabled = true;
-    input.oninput = () => (rename.disabled = !input.value.trim() || input.value.trim() === name);
-    form.onsubmit = (e) => {
-      e.preventDefault();
-      if (!rename.disabled) changeCategory(name, input.value);
-    };
-    const remove = document.createElement('button');
-    remove.type = 'button';
-    remove.className = 'delete-category';
-    remove.textContent = 'Delete';
-    remove.setAttribute('aria-label', 'Delete category ' + name);
-    remove.onclick = () => changeCategory(name, '');
-    form.append(input, rename, remove);
-    return form;
-  });
-  const done = document.createElement('button');
-  done.type = 'button';
-  done.className = 'done-categories';
-  done.textContent = 'Done';
-  done.onclick = close;
-  manager.replaceChildren(...rows, done);
-  manager.onkeydown = (e) => {
-    if (e.key !== 'Escape') return;
-    e.preventDefault();
-    close();
-  };
-  if (!rows.length) manager.hidden = true;
-}
-
-function closeCategories() {
-  const menu = $('.category-menu');
-  menu.hidden = true;
-  $('.category-trigger').setAttribute('aria-expanded', 'false');
-}
-function renderCategoryMenu(categories) {
-  $('.category-trigger span').textContent =
-    bucket === 'all' ? 'All' : bucket === 'none' ? 'Uncategorized' : bucket;
-  const menu = $('.category-menu');
-  menu.replaceChildren();
-  for (const [value, label] of [
-    ['all', 'All'],
-    ['none', 'Uncategorized'],
-    ...categories.map((c) => [c, c]),
-    ['__new__', '＋ New category…'],
-    ...(categories.length ? [['__edit__', 'Edit categories…']] : []),
-  ]) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = label;
-    button.setAttribute('role', value.startsWith('__') ? 'menuitem' : 'menuitemradio');
-    if (!value.startsWith('__')) button.setAttribute('aria-checked', bucket === value);
-    button.onclick = () => {
-      closeCategories();
-      $('#bucket-filter').value = value;
-      $('#bucket-filter').dispatchEvent(new Event('change', { bubbles: true }));
-    };
-    menu.append(button);
-  }
-}
-$('.category-trigger').onclick = (e) => {
-  const open = $('.category-menu').hidden;
-  $('.category-menu').hidden = !open;
-  $('.category-trigger').setAttribute('aria-expanded', open);
-  if (open && byPointer(e))
-    $('.category-menu').animate(
-      [
-        { opacity: 0, transform: 'translateY(-4px) scale(.97)' },
-        { opacity: 1, transform: 'none' },
-      ],
-      { duration: 130, easing: 'cubic-bezier(.22,1,.36,1)' },
-    );
-  if (open) $('.category-menu button')?.focus();
-};
-$('.category-menu').onkeydown = (e) => {
-  const items = [...$('.category-menu').querySelectorAll('button')];
-  if (e.key === 'Escape') {
-    e.preventDefault();
-    closeCategories();
-    $('.category-trigger').focus();
-  }
-  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-    e.preventDefault();
-    const index = items.indexOf(document.activeElement);
-    items[(index + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
-  }
-};
-document.addEventListener('click', (e) => {
-  if (!e.target.closest('.bucket-filter')) closeCategories();
-});
-// Braino can stay open for days, so catch up whenever the calendar date changes.
-function refreshDay() {
-  if (renderedDay === dayKey() || pointerReorder || pending.size) return;
-  if ($('#to').value === renderedDay) $('#to').value = dayKey();
-  render();
-  if (view === 'This week') requestAnimationFrame(anchorToday);
-}
-const isEditing = () => {
-  const active = document.activeElement;
-  if (active === $('#new-task') || (active?.matches('.inline-add input') && !active.value)) return false;
-  return !!active?.closest('input, textarea, select, form');
-};
-setInterval(() => {
-  if (isEditing()) return;
-  const typing = document.activeElement?.matches('.inline-add input');
-  refreshDay();
-  if (typing) focusCapture();
-}, 30000);
-function focusCapture() {
-  refreshDay();
-  // Keep details open when something has been chosen, so it is never applied unseen.
-  if (!$('#new-date').value && $('#new-bucket').value === defaultBucket()) resetCaptureOptions();
-  if (view === 'This week' && collapsedDays.has(dayKey()))
-    document.querySelector(`.day-heading[data-day="${dayKey()}"]`)?.click();
-  const input =
-    view === 'This week'
-      ? document.querySelector(`.inline-add input[data-day="${dayKey()}"]`)
-      : $('#new-task');
-  input?.focus({ preventScroll: view !== 'This week' });
-}
-// Returning to Braino keeps an edit in progress. The shortcut always goes to capture.
-window.addEventListener('focus', () => {
-  if (!isEditing()) focusCapture();
-});
-requestAnimationFrame(focusCapture);
-
-function deleteTask(task, animate = false) {
-  const index = tasks.findIndex((t) => t.id === task.id);
-  if (index < 0) return;
-  if (pending.has(task.id)) {
-    clearTimeout(pending.get(task.id));
-    pending.delete(task.id);
-  }
-  setUndo({ kind: 'delete', task: structuredClone(task), index });
-  const ghost = animate ? ghostRow(task.id) : null,
-    before = animate ? captureDragLayout() : null;
-  tasks.splice(index, 1);
-  save();
-  render();
-  if (before) animateDragLayout(before);
-  if (ghost) playGhost(ghost, [{ opacity: 1 }, { opacity: 0, transform: 'scale(.97)' }], { duration: 150 });
-  announce('Task deleted.');
-}
-
-function layoutWeekTail() {
-  const list = $('.tasks.weekly'),
-    today = list?.querySelector('.is-today');
-  if (!list || !today) return;
-  const previousScroll = list.scrollTop;
-  list.style.setProperty('--week-tail', '0px');
-  const offset = today.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop;
-  const remainder = list.scrollHeight - offset;
-  list.style.setProperty('--week-tail', Math.max(0, list.clientHeight - remainder) + 'px');
-  list.scrollTop = previousScroll;
-}
-function anchorToday() {
-  layoutWeekTail();
-  const list = $('.tasks.weekly'),
-    today = list?.querySelector('.is-today');
-  if (list && today) list.scrollTop += today.getBoundingClientRect().top - list.getBoundingClientRect().top;
-}
-
-window.brainoFocusCapture = focusCapture;
-window.brainoSaveFailed = (message) => announce(message, { sticky: true });
-window.brainoSetShortcut = (label) => {
-  $('.shortcut kbd').textContent = label;
-  renderWelcome();
-};
-window.brainoSetShortcut(nativeData?.shortcut || '⌃ Space');
-$('.shortcut').onclick = () => {
-  if (nativeData) postNative({ type: 'settings' });
-  else announce('In the Mac app, this opens settings for the shortcut and launch at login.');
-};
-if (nativeData) {
-  $('.pin').classList.toggle('active', !!nativeData.floating);
-  $('.pin').setAttribute('aria-pressed', !!nativeData.floating);
-  postNative({ type: 'ready' });
-  if (nativeData.error) announce(nativeData.error, { sticky: true });
-}
-
-if (nativeData) {
-  new ResizeObserver(reportLayout).observe($('.view-content'));
-  new ResizeObserver(reportLayout).observe($('footer'));
-}
-addEventListener('resize', () => {
-  reportLayout();
-  const list = $('.tasks.weekly');
-  const today = list?.querySelector('.is-today');
-  const gap = () => today.getBoundingClientRect().top - list.getBoundingClientRect().top;
-  // Today stays at the top through a resize, unless the person has scrolled elsewhere.
-  const pinned = today && Math.abs(gap()) < 80;
-  requestAnimationFrame(() => {
-    layoutWeekTail();
-    if (pinned && today.isConnected) list.scrollTop += gap();
-    showOpenPanel();
-    updateFade();
-  });
-});
-
-function clearDropMarks() {
-  for (const el of document.querySelectorAll('.drop-before,.drop-after,.day-drop'))
-    el.classList.remove('drop-before', 'drop-after', 'day-drop');
-}
-function finishMove(id, options, animation = {}) {
-  const source = tasks.find((t) => t.id === id);
-  if (!source) return;
-  const previous = { kind: 'move', id, order: tasks.map((t) => t.id), date: source.date };
-  const result = moveTask(tasks, id, options);
-  if (result === tasks) return;
-  const before = animation.before || captureDragLayout();
-  tasks = result;
-  setUndo(previous);
-  save();
-  render();
-  if (!animation.still) animateDragLayout(before, animation.from ? id : null);
-  settleDraggedTask(id, animation.from);
-  announce(animation.message || 'Task moved.');
-  clearDropMarks();
-}
-function autoScrollDrag(y) {
-  const list = $('.tasks');
-  const rect = list.getBoundingClientRect();
-  if (y < rect.top + 30) list.scrollTop -= 12;
-  else if (y > rect.bottom - 30) list.scrollTop += 12;
-}
-function dragHandle(task, item) {
-  const handle = document.createElement('button');
-  handle.type = 'button';
-  handle.className = 'drag-handle';
-  handle.draggable = false;
-  handle.onpointerdown = (e) => startPointerReorder(e, task, item, handle);
-  handle.title = 'Drag to reorder · Option + ↑ / ↓';
-  handle.setAttribute('aria-label', 'Move ' + task.title);
-  handle.innerHTML =
-    '<svg viewBox="0 0 12 20" aria-hidden="true"><path d="M4 5h.01M8 5h.01M4 10h.01M8 10h.01M4 15h.01M8 15h.01"/></svg>';
-  handle.onkeydown = (e) => {
-    if (!e.altKey || !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
-    e.preventDefault();
-    const peers = activeTasks(tasks, view, null, bucket).filter(
-      (t) => view !== 'This week' || t.date === task.date,
-    );
-    const index = peers.findIndex((t) => t.id === task.id);
-    const target = peers[index + (e.key === 'ArrowDown' ? 1 : -1)];
-    if (target) {
-      finishMove(task.id, { targetId: target.id, after: e.key === 'ArrowDown' });
-      document.querySelector(`[data-id="${task.id}"] .drag-handle`)?.focus({ preventScroll: true });
-    }
-  };
-  return handle;
-}
-
-function dragLayoutKey(node) {
-  return node.classList.contains('week-day')
-    ? 'day:' + node.querySelector('.day-heading').dataset.day
-    : 'task:' + node.dataset.id;
-}
-function captureDragLayout() {
-  const positions = new Map();
-  for (const node of document.querySelectorAll('.tasks .week-day,.tasks .task:not(.is-dragging)')) {
-    const rect = node.getBoundingClientRect();
-    positions.set(dragLayoutKey(node), { top: rect.top, left: rect.left });
-  }
-  return positions;
-}
-function animateDragLayout(before, skipId = null) {
-  if (reduce()) return;
-  const nodes = [...document.querySelectorAll('.tasks .week-day,.tasks .task:not(.is-dragging)')];
-  for (const node of nodes)
-    for (const animation of node.getAnimations())
-      if (!(animation instanceof CSSAnimation)) animation.cancel();
-  const after = new Map(nodes.map((node) => [dragLayoutKey(node), node.getBoundingClientRect()]));
-  for (const node of nodes) {
-    const key = dragLayoutKey(node),
-      first = before.get(key),
-      last = after.get(key);
-    if (!first || !last || key === 'task:' + skipId) continue;
-    let dx = first.left - last.left,
-      dy = first.top - last.top;
-    if (node.classList.contains('task')) {
-      const day = node.closest('.week-day');
-      if (day) {
-        const parentKey = dragLayoutKey(day),
-          oldParent = before.get(parentKey),
-          newParent = after.get(parentKey);
-        if (oldParent && newParent) {
-          dx -= oldParent.left - newParent.left;
-          dy -= oldParent.top - newParent.top;
+  /** Scroll just enough to show something, and rest on a whole step rather than half of one. */
+  reveal(node) {
+    const list = node.closest('[data-list]');
+    if (!list) return;
+    const row = node.closest('[data-row]') || node.closest('form') || node,
+      step = node.closest('[data-step]'),
+      part = step && row.offsetHeight > list.offsetHeight - 74 ? step : row,
+      a = part.getBoundingClientRect(),
+      b = list.getBoundingClientRect(),
+      dock = list.querySelector('.dock'),
+      foot = dock && !dock.contains(node) ? dock.offsetHeight + 8 : 12,
+      header = list.querySelector('.spans'),
+      loose = !!header?.classList.contains('loose'),
+      top = 10 + (header && !loose ? header.offsetHeight + 8 : 0);
+    const go = (by) => list.scrollTo({ top: list.scrollTop + by, behavior: this.calm() ? 'auto' : 'smooth' });
+    if (a.bottom > b.bottom - foot) {
+      let by = a.bottom - b.bottom + foot;
+      const name = row.querySelector('.goal-head'),
+        steps = name ? [...row.querySelectorAll('[data-step]')] : [];
+      if (steps.length && row.offsetHeight > list.offsetHeight - top - foot) {
+        const edge = name.offsetHeight + parseFloat(getComputedStyle(name).top) + 20;
+        const extra = steps
+          .map((q) => q.getBoundingClientRect().top - b.top - by - edge)
+          .find((v) => v >= -1);
+        if (extra !== undefined && extra < 60) {
+          by += Math.max(0, extra);
+          const had = parseFloat(list.style.getPropertyValue('--extra')) || 0;
+          const short = by - (list.scrollHeight - list.scrollTop - list.clientHeight - had);
+          list.style.setProperty('--extra', Math.ceil(Math.max(0, short)) + 'px');
         }
       }
+      go(loose && a.height < list.offsetHeight - 10 - foot ? Math.max(by, a.top - b.top - 10) : by);
+    } else if (a.top - b.top < top && (a.height < list.offsetHeight - top - foot || !node.closest('form'))) {
+      go(a.top - b.top - top);
     }
-    if (Math.abs(dx) + Math.abs(dy) > 0.5)
-      node.animate([{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'translate(0,0)' }], {
-        duration: 240,
-        easing: 'cubic-bezier(.22,1,.36,1)',
+  }
+  /** New rows rise out of the add box, or travel from where they were typed. */
+  land(ids, from) {
+    const rows = ids.map((id) => this.find(`[data-row="${id}"]`)).filter(Boolean);
+    if (!rows.length) return;
+    if (from && !this.calm()) {
+      const y = from.y - this.box(rows[0]).y;
+      rows[0].animate(
+        [
+          { transform: `translateY(${y}px)`, zIndex: 5, boxShadow: '0 8px 18px #0000001c' },
+          { transform: 'none', zIndex: 5 },
+        ],
+        { duration: 340, easing: 'cubic-bezier(.3,.1,.2,1)' },
+      );
+      setTimeout(() => rows[0].isConnected && this.reveal(rows[0]), 360);
+      return;
+    }
+    const list = rows[0].closest('[data-list]'),
+      over = list.scrollHeight > list.clientHeight + 1;
+    if (over) list.scrollTop = list.scrollHeight;
+    if (this.calm()) return;
+    const timing = (index) => ({ duration: 320, delay: index * 70, easing: spring, fill: 'backwards' });
+    const start = { transform: 'translateY(50px)', zIndex: 4 },
+      end = { transform: 'none', zIndex: 4 };
+    if (over && rows.length === 1) rows[0].parentNode.animate([start, end], timing(0));
+    else
+      rows.forEach((row, index) =>
+        row.animate(
+          [
+            { ...start, opacity: rows.length > 1 ? 0 : 1 },
+            { boxShadow: '0 8px 18px #0000001c', zIndex: 4, opacity: 1, offset: 0.55 },
+            end,
+          ],
+          timing(index),
+        ),
+      );
+  }
+  /** Leave a copy behind that flies to the tab a task went to. */
+  fly(node, tabId, title) {
+    const tab = this.find(`[data-k="tab-${tabId}"]`);
+    if (!node || !tab || this.calm()) return [];
+    const a = this.box(node),
+      b = this.box(tab);
+    this.later(300, () => this.set({ ghosts: [] }));
+    return [
+      {
+        kind: 'fly',
+        title,
+        x: a.x,
+        y: a.y,
+        w: a.w,
+        h: 44,
+        dx: b.x + b.w / 2 - a.x - a.w / 2,
+        dy: b.y + b.h / 2 - a.y - 22,
+      },
+    ];
+  }
+  /** A tab that just received something gives a small jump. */
+  bump(id, delay = 0) {
+    if (id === this.state.view) return;
+    this.later(delay, () => {
+      this.set({ pulse: id });
+      this.later(450, () => this.set({ pulse: null }));
+    });
+  }
+  nod() {
+    this.set({ nods: (this.state.nods || 0) + 1 });
+  }
+
+  // ---------- saving
+  toSave() {
+    const { tasks, goals, categories, views, remind, nudged, seen, edit } = this.state;
+    // Words being edited are saved as they are typed, in case Braino quits first.
+    const typed = edit?.draft.trim();
+    const withDraft = (list) =>
+      typed && list.some((x) => x.id === edit.id && x.title !== typed)
+        ? list.map((x) => (x.id === edit.id ? { ...x, title: typed } : x))
+        : list;
+    return {
+      tasks: withDraft(tasks),
+      goals: withDraft(goals),
+      categories,
+      setup: { views, remind, nudged, seen },
+    };
+  }
+  save() {
+    const now = this.toSave(),
+      before = this.saved;
+    const changed = Object.keys(now).filter((key) =>
+      key === 'setup'
+        ? Object.keys(now.setup).some((k) => now.setup[k] !== before.setup[k])
+        : now[key] !== before[key],
+    );
+    if (!changed.length) return;
+    this.saved = now;
+    if (!native) {
+      try {
+        localStorage.setItem(previewKey, JSON.stringify(now));
+      } catch {}
+      return;
+    }
+    if (this.readOnly) {
+      this.set({ problem: 'Your tasks could not be loaded, so nothing is being saved. Reopen Braino.' });
+      return;
+    }
+    if (changed.includes('tasks')) postNative({ type: 'save', tasks: now.tasks });
+    if (changed.includes('categories')) postNative({ type: 'categories', categories: now.categories });
+    if (changed.includes('goals')) postNative({ type: 'store', name: 'goals', value: now.goals });
+    if (changed.includes('setup')) postNative({ type: 'store', name: 'setup', value: now.setup });
+  }
+
+  // ---------- telling and undoing
+  /** Said aloud by screen readers. On screen, the list itself is the answer. */
+  say(message, { undo = false, stay = false } = {}) {
+    clearTimeout(this.sayTimer);
+    this.set({ message, undo });
+    if (!stay) this.sayTimer = setTimeout(() => this.set({ message: '', undo: false }), undo ? 8000 : 1800);
+  }
+  did(message, back, stay = false) {
+    this.history.push(back);
+    if (this.history.length > 20) this.history.shift();
+    this.say(message, { undo: true, stay });
+  }
+  undo() {
+    const back = this.history.pop();
+    if (!back) return;
+    this.effects.forEach(clearTimeout);
+    this.effects = [];
+    this.want = null;
+    this.set({ ghosts: [], pulse: null, lit: null, fresh: {} });
+    this.say(back() || 'Back again.');
+    this.undone = true;
+  }
+
+  // ---------- small helpers
+  task(id) {
+    return this.state.tasks.find((t) => t.id === id);
+  }
+  goal(id) {
+    return this.state.goals.find((g) => g.id === id);
+  }
+  changeTask(id, changes) {
+    this.set({ tasks: this.state.tasks.map((t) => (t.id === id ? { ...t, ...changes } : t)) });
+  }
+  changeGoal(id, changes) {
+    this.set({ goals: this.state.goals.map((g) => (g.id === id ? { ...g, ...changes } : g)) });
+  }
+  stay(id) {
+    const { [id]: _, ...leaving } = this.state.leaving;
+    this.set({ leaving });
+  }
+  isOn(id) {
+    return this.state.views.some((v) => v.id === id && v.on);
+  }
+  /** Something never lands in a tab that cannot be seen. */
+  show(id) {
+    if (id && !this.isOn(id))
+      this.set({ views: this.state.views.map((v) => (v.id === id ? { ...v, on: true } : v)) });
+  }
+  hide(id) {
+    this.set({ views: this.state.views.map((v) => (v.id === id ? { ...v, on: false } : v)) });
+  }
+  /** Returns the existing spelling when the category is already known. */
+  addCategory(name) {
+    const { categories, views } = this.state,
+      known = findCategory(categories, name);
+    if (known) return known;
+    const next = [...categories, name].sort();
+    this.set({ categories: next, views: normalizeViews(views, next) });
+    return name;
+  }
+  changeCategory(from, to) {
+    const { tasks, categories, views, view } = this.state,
+      result = replaceCategory(tasks, categories, from, to);
+    if (result.name === from) return this.set({ renaming: null });
+    const back = () =>
+      this.set({
+        categories,
+        views,
+        tasks: this.state.tasks.map((t) =>
+          tasks.some((old) => old.id === t.id && old.bucket === from) ? { ...t, bucket: from } : t,
+        ),
       });
+    this.want = 'arrange';
+    this.set({
+      renaming: null,
+      tasks: result.tasks,
+      categories: result.categories,
+      view: view === '#' + from ? 'today' : view,
+      views: normalizeViews(
+        views.map((v) =>
+          v.id === '#' + from && result.name && !categories.includes(result.name)
+            ? { ...v, id: '#' + result.name }
+            : v,
+        ),
+        result.categories,
+      ),
+    });
+    this.did(result.name ? 'Renamed.' : 'Category deleted. Its tasks are kept.', back);
   }
-}
-function settleDraggedTask(id, from) {
-  const node = document.querySelector(`.tasks [data-id="${id}"]`);
-  if (!node) return;
-  if (!reduce() && from) {
-    const to = node.getBoundingClientRect();
-    node.animate(
-      [
-        {
-          transform: `translate(${from.left - to.left}px,${from.top - to.top}px) scale(${from.width / to.width})`,
-          boxShadow: '0 10px 26px #26331b20',
-        },
-        { transform: 'translate(0,0) scale(1)', boxShadow: '0 0 0 #26331b00' },
-      ],
-      { duration: 280, easing: 'cubic-bezier(.2,.8,.2,1)' },
-    );
+  /** Open steps of a goal, soonest first. */
+  steps(id) {
+    return soonestFirst(this.state.tasks.filter((t) => t.goal === id && !t.completed));
   }
-  node.classList.add('just-placed');
-  setTimeout(() => node.classList.remove('just-placed'), 650);
-}
-function makeDropGap(height) {
-  const gap = document.createElement('div');
-  gap.className = 'reorder-placeholder';
-  gap.style.height = height + 'px';
-  gap.setAttribute('aria-hidden', 'true');
-  gap.innerHTML = '<span class="drop-gap-dot"></span><span>Place here</span>';
-  return gap;
-}
-function pointInside(rect, x, y) {
-  return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
-}
-function pointerDestination(x, y, id) {
-  const s = pointerReorder;
-  if (!s) return null;
-  // Hold a slot while the pointer sits in it; moving neighbors never makes it jitter.
-  if (pointInside(s.gap.getBoundingClientRect(), x, y)) return s.destination;
-  const list = $('.tasks');
-  if (!pointInside(list.getBoundingClientRect(), x, y)) return null;
-  let parent = list,
-    day = null,
-    date;
-  if (view === 'This week') {
-    day = [...list.querySelectorAll('.week-day:not(.is-later)')].find((node) =>
-      pointInside(node.getBoundingClientRect(), x, y),
-    );
-    if (!day) return null;
-    date = day.querySelector('.day-heading').dataset.day;
-    const panel = day.querySelector('.day-panel');
-    if (!panel.classList.contains('open'))
-      return { key: 'day:' + date, parent: day, before: panel, node: day, options: { date } };
-    parent = day.querySelector('.day-inner');
-  }
-  const rows = [...parent.querySelectorAll(':scope > .task:not(.completed)')].filter(
-    (node) => node.dataset.id !== id,
-  );
-  const next = rows.find((node) => {
-    const rect = node.getBoundingClientRect();
-    return y < rect.top + rect.height / 2;
-  });
-  const target = next || rows.at(-1);
-  if (target) {
-    const after = !next;
+  /** Finished and total steps, counting one the moment it is ticked. */
+  progress(id) {
+    const { tasks, leaving } = this.state,
+      steps = tasks.filter((t) => t.goal === id && leaving[t.id]?.kind !== 'away');
     return {
-      key: `${date || ''}:${target.dataset.id}:${after}`,
-      parent,
-      before: after ? target.nextSibling : target,
-      node: target,
-      options: { targetId: target.dataset.id, after, ...(date ? { date } : {}) },
+      done: steps.filter((t) => t.completed || leaving[t.id]?.kind === 'done').length,
+      all: steps.length,
     };
   }
-  if (day)
-    return {
-      key: 'day:' + date,
-      parent,
-      before: parent.querySelector('.inline-add'),
-      node: day,
-      options: { date },
+  usedIcons(except) {
+    return this.state.goals.filter((g) => !g.won && g.id !== except).map((g) => this.iconOf(g));
+  }
+  iconOf(goal) {
+    return goal.icon || suggestIcon(goal.title);
+  }
+
+  // ---------- adding
+  /** What the add box will save. */
+  reading(view) {
+    const text = this.state.drafts[view] || '';
+    return this.state.asText[view] ? { title: text.trim() } : parseCapture(text, this.state.categories);
+  }
+  type(view, text) {
+    const { drafts, asText } = this.state;
+    this.set({
+      drafts: { ...drafts, [view]: text },
+      asText: { ...asText, [view]: !!text && !!asText[view] },
+    });
+  }
+  keepAsText(view) {
+    this.want = 'new-' + view;
+    this.set({ asText: { ...this.state.asText, [view]: true } });
+  }
+  /** Mark rows as new for as long as their spark lasts. */
+  freshen(ids) {
+    this.set({ fresh: { ...this.state.fresh, ...Object.fromEntries(ids.map((id) => [id, true])) } });
+    setTimeout(() => {
+      const fresh = { ...this.state.fresh };
+      for (const id of ids) delete fresh[id];
+      this.set({ fresh });
+    }, 1300);
+  }
+  /** The day fields for something typed, or those of the list it was typed in. */
+  whenFor(typed, view) {
+    if (typed.date) return { date: typed.date, plan: null };
+    if (typed.date === null) return { date: null, plan: 'someday' };
+    return planFor(view.startsWith('#') ? 'today' : view);
+  }
+  add(view) {
+    const typed = this.reading(view);
+    if (!typed.title) return;
+    if (typed.goal) return this.addGoalFrom(view, typed.title);
+    const bucket = typed.bucket ? this.addCategory(typed.bucket) : view.startsWith('#') ? view.slice(1) : '';
+    const task = captureTask(typed.title, {
+      ...this.whenFor(typed, view),
+      dueDate: typed.dueDate || null,
+      bucket,
+    });
+    const place = placeOf(task),
+      stays = view.startsWith('#') ? '#' + bucket === view : place === view;
+    const form = this.find(`[data-k="new-${view}"]`)?.closest('form');
+    this.set({ tasks: [...this.state.tasks, task] });
+    this.type(view, '');
+    this.nod();
+    this.freshen([task.id]);
+    if (this.state.welcome === 'capture') this.setWelcome('shortcut');
+    const back = () => {
+      this.set({ tasks: this.state.tasks.filter((t) => t.id !== task.id) });
+      return 'Taken back.';
     };
-  return null;
-}
-function updatePointerDrop() {
-  const s = pointerReorder;
-  if (!s?.active) return;
-  const destination = pointerDestination(s.x, s.y, s.id);
-  if (!destination) return;
-  if (destination.key === s.slotKey) return;
-  const before = captureDragLayout();
-  clearDropMarks();
-  s.destination = destination;
-  s.slotKey = destination.key;
-  destination.parent.insertBefore(
-    s.gap,
-    destination.before === s.gap ? s.gap.nextSibling : destination.before,
-  );
-  if (destination.node.classList.contains('week-day')) destination.node.classList.add('day-drop');
-  animateDragLayout(before);
-}
-function endPointerReorder(commit) {
-  const s = pointerReorder;
-  if (!s) return;
-  const before = captureDragLayout(),
-    from = s.ghost?.getBoundingClientRect();
-  pointerReorder = null;
-  cancelAnimationFrame(s.frame);
-  s.ghost?.remove();
-  s.gap?.remove();
-  s.item.classList.remove('is-dragging');
-  s.item.style.removeProperty('left');
-  s.item.style.removeProperty('top');
-  s.item.style.removeProperty('width');
-  document.body.classList.remove('is-reordering');
-  try {
-    s.handle.releasePointerCapture(s.pointer);
-  } catch {}
-  draggedTaskId = null;
-  clearDropMarks();
-  if (commit && s.active && s.destination) {
-    if (s.destination.options.date) collapsedDays.delete(s.destination.options.date);
-    finishMove(s.id, s.destination.options, { before, from });
-  } else if (s.active) {
-    animateDragLayout(before, s.id);
-    settleDraggedTask(s.id, from);
-  }
-}
-function startPointerReorder(event, task, item, handle) {
-  if (event.button !== 0 || pending.has(task.id)) return;
-  event.preventDefault();
-  handle.focus({ preventScroll: true });
-  const rect = item.getBoundingClientRect();
-  const s = {
-    id: task.id,
-    item,
-    handle,
-    pointer: event.pointerId,
-    startX: event.clientX,
-    startY: event.clientY,
-    x: event.clientX,
-    y: event.clientY,
-    rect,
-    active: false,
-    destination: null,
-    slotKey: 'origin',
-    frame: 0,
-  };
-  pointerReorder = s;
-  handle.setPointerCapture(event.pointerId);
-  handle.onpointermove = (e) => {
-    if (pointerReorder !== s) return;
-    s.x = e.clientX;
-    s.y = e.clientY;
-    if (!s.active && Math.hypot(s.x - s.startX, s.y - s.startY) > 4) {
-      s.active = true;
-      draggedTaskId = task.id;
-      s.ghost = item.cloneNode(true);
-      s.ghost.classList.add('drag-preview');
-      s.ghost.setAttribute('aria-hidden', 'true');
-      s.ghost.inert = true;
-      s.ghost.style.width = rect.width + 'px';
-      document.body.append(s.ghost);
-      const before = captureDragLayout();
-      s.gap = makeDropGap(rect.height);
-      item.parentNode.insertBefore(s.gap, item);
-      const list = $('.tasks'),
-        listRect = list.getBoundingClientRect();
-      item.style.left = rect.left - listRect.left + 'px';
-      item.style.top = rect.top - listRect.top + list.scrollTop + 'px';
-      item.style.width = rect.width + 'px';
-      item.classList.add('is-dragging');
-      document.body.classList.add('is-reordering');
-      animateDragLayout(before, task.id);
-      const tick = () => {
-        if (pointerReorder !== s || !s.active) return;
-        autoScrollDrag(s.y);
-        updatePointerDrop();
-        s.frame = requestAnimationFrame(tick);
-      };
-      s.frame = requestAnimationFrame(tick);
+    if (stays) {
+      this.landed = [task.id];
+      this.history.push(back);
+      this.say('Added.');
+    } else {
+      this.show(place);
+      this.set({ ghosts: this.fly(form, place, task.title) });
+      this.did(`Saved to ${this.nameOf(place)}.`, back);
+      this.bump(place, 240);
     }
-    if (s.active) {
-      s.ghost.style.left = rect.left + (s.x - s.startX) + 'px';
-      s.ghost.style.top = rect.top + (s.y - s.startY) + 'px';
-      updatePointerDrop();
+  }
+  newGoal(title, when) {
+    return {
+      id: crypto.randomUUID(),
+      title,
+      when,
+      icon: suggestIcon(title, this.usedIcons()),
+      created: dayKey(),
+      open: false,
+      won: false,
+    };
+  }
+  addGoalFrom(view, title) {
+    const goal = this.newGoal(title, quarterOf()),
+      hidden = !this.isOn('goals');
+    this.show('goals');
+    this.set({
+      goals: [...this.state.goals, goal],
+      ghosts: this.fly(this.find(`[data-k="new-${view}"]`).closest('form'), 'goals', title),
+    });
+    this.type(view, '');
+    this.nod();
+    this.bump('goals', 260);
+    this.did('Saved to Goals.', () => {
+      this.set({ goals: this.state.goals.filter((g) => g.id !== goal.id) });
+      if (hidden) this.hide('goals');
+      return 'Taken back.';
+    });
+  }
+  addGoal() {
+    const title = (this.state.drafts.goals || '').trim().replace(/^goal:\s*/i, '');
+    if (!title) return;
+    const goal = this.newGoal(title, this.state.span);
+    this.landed = [goal.id];
+    this.set({ goals: [...this.state.goals, goal] });
+    this.type('goals', '');
+    this.nod();
+    // Open it for its first step, unless the person is already typing the next goal.
+    setTimeout(
+      () => {
+        const { view, drafts, edit } = this.state;
+        if (view === 'goals' && !drafts.goals && !edit && this.goal(goal.id)) this.open(goal.id, true);
+      },
+      this.calm() ? 0 : 340,
+    );
+    this.did('Goal added.', () => {
+      this.want = 'new-goals';
+      this.set({
+        edit: null,
+        goals: this.state.goals.filter((g) => g.id !== goal.id),
+        tasks: this.state.tasks.map((t) => (t.goal === goal.id ? { ...t, goal: null } : t)),
+      });
+      return 'Taken back.';
+    });
+  }
+  addStep(goalId) {
+    if (this.state.leaving[goalId]) return;
+    const typed = parseCapture(this.state.halves[goalId] || '', this.state.categories);
+    if (!typed.title) return;
+    const dated = typed.date !== undefined;
+    const task = captureTask(typed.title, {
+      goal: goalId,
+      dueDate: typed.dueDate || null,
+      bucket: typed.bucket ? this.addCategory(typed.bucket) : '',
+      ...(dated ? this.whenFor(typed, 'today') : {}),
+    });
+    this.want = 'step-' + goalId;
+    // “Goal done” takes the place of “Add”, so it waits until a second click cannot reach it.
+    clearTimeout(this.holdTimer);
+    this.holdTimer = setTimeout(() => this.set({ hold: false }), 700);
+    this.set({
+      hold: true,
+      step: null,
+      halves: { ...this.state.halves, [goalId]: '' },
+      tasks: [...this.state.tasks, task],
+    });
+    this.nod();
+    if (dated) {
+      this.show(placeOf(task));
+      this.bump(placeOf(task));
     }
-  };
-  handle.onpointerup = () => endPointerReorder(true);
-  handle.onpointercancel = () => endPointerReorder(false);
-  handle.onlostpointercapture = () => {
-    if (pointerReorder === s) endPointerReorder(false);
-  };
+    this.did(`Added ${task.title}.`, () => {
+      if (this.state.edit?.id === goalId) this.want = 'step-' + goalId;
+      this.set({ tasks: this.state.tasks.filter((t) => t.id !== task.id) });
+      return 'Taken back.';
+    });
+  }
+  paste(view, event) {
+    const text = event.clipboardData.getData('text') || '';
+    if (text.split(/\r?\n/).filter((line) => line.trim()).length < 2) return;
+    event.preventDefault();
+    const items = parseList(text, view === 'goals');
+    if (!items.length) return;
+    this.want = 'new-' + view;
+    this.still = true;
+    this.arrive(items, '', view);
+  }
+  /**
+   * Things that come in together: a pasted list, or what an assistant sent. One Undo takes back all
+   * of it, including a tab it switched on. It never takes focus or closes what someone is editing.
+   */
+  arrive(items, who, view = 'today') {
+    const last = this.arrival;
+    const same =
+      who && last?.who === who && this.state.undo && last.back === this.history.at(-1) ? last : null;
+    if (same) this.history.pop();
+    const base = ['week', 'someday'].includes(view) || view.startsWith('#') ? view : 'today';
+    const tasks = [],
+      goals = [];
+    const put = (text, fields, undated) => {
+      const typed = parseCapture(text, this.state.categories);
+      if (!typed.title) return;
+      const when = undated && typed.date === undefined ? {} : this.whenFor(typed, base);
+      const bucket = typed.bucket
+        ? this.addCategory(typed.bucket)
+        : base.startsWith('#')
+          ? base.slice(1)
+          : '';
+      tasks.push(
+        captureTask(typed.title, {
+          ...when,
+          bucket,
+          dueDate: typed.dueDate || null,
+          source: who || null,
+          ...fields,
+        }),
+      );
+    };
+    for (const item of items) {
+      const named = !item.goal && parseCapture(item.title);
+      if (!item.goal && !named.goal) {
+        put(item.title, {});
+        continue;
+      }
+      const when = item.when || (this.state.view === 'goals' ? this.state.span : quarterOf());
+      const title = named ? named.title : item.title,
+        goal = this.newGoal(title, when);
+      goal.icon = suggestIcon(title, [...this.usedIcons(), ...goals.map((g) => g.icon)]);
+      goals.push(goal);
+      for (const step of item.steps || []) put(step, { goal: goal.id }, true);
+    }
+    if (!tasks.length && !goals.length) return;
+    const places = new Set(tasks.map((t) => placeOf(t)).filter(Boolean));
+    if (goals.length) places.add('goals');
+    const turnedOn = [...(same?.turnedOn || []), ...[...places].filter((id) => !this.isOn(id))];
+    const ids = [...(same?.ids || []), ...tasks.map((t) => t.id), ...goals.map((g) => g.id)];
+    const count = (same?.count || 0) + items.length;
+    this.set({ tasks: [...this.state.tasks, ...tasks], goals: [...this.state.goals, ...goals] });
+    for (const id of places) this.show(id);
+    this.nod();
+    this.freshen(tasks.map((t) => t.id));
+    const here = tasks.filter((t) => tasksIn([t], this.state.view).length).map((t) => t.id);
+    if (!this.state.edit) this.landed = here.length ? here : goals.map((g) => g.id);
+    if (goals.length && this.state.view !== 'goals') {
+      this.seek = goals[0].id;
+      this.set({ span: goals[0].when });
+    }
+    const away = goals.length ? 'goals' : [...places].find((id) => id !== this.state.view);
+    if (away) this.bump(away, 260);
+    const back = () => {
+      const { edit, view: current, views } = this.state;
+      this.set({
+        edit: edit && ids.includes(edit.id) ? null : edit,
+        view: turnedOn.includes(current) ? 'today' : current,
+        views: views.map((v) => (turnedOn.includes(v.id) ? { ...v, on: false } : v)),
+        tasks: this.state.tasks.filter((t) => !ids.includes(t.id)),
+        goals: this.state.goals.filter((g) => !ids.includes(g.id)),
+      });
+      return 'Taken back.';
+    };
+    this.arrival = { who, ids, count, turnedOn, back };
+    this.did(who ? `${count > 1 ? count + ' new' : 'New'} from ${who}.` : 'Added your list.', back, !!who);
+  }
+
+  // ---------- finishing, moving, deleting
+  /** The row that focus goes to when this one leaves. */
+  nextTo(id) {
+    const row = this.find(`[data-row="${id}"]`);
+    if (!row?.contains(document.activeElement)) return null;
+    const next = row.nextElementSibling || row.previousElementSibling;
+    if (!next?.dataset.row) return 'new-' + this.state.view;
+    return (document.activeElement.classList.contains('circle') ? 'c' : 't') + next.dataset.row;
+  }
+  /** Show a row leaving, then make the change. Undo in the meantime cancels it. */
+  leave(id, kind, ms, change, { height, open = false } = {}) {
+    const row = this.find(`[data-row="${id}"]`),
+      next = this.nextTo(id),
+      token = {};
+    const leaving = { kind, token, open, height: height ?? row?.offsetHeight ?? 44 };
+    this.set({ leaving: { ...this.state.leaving, [id]: leaving } });
+    setTimeout(
+      () => {
+        if (this.state.leaving[id]?.token !== token) return;
+        // The leaving row lets go of focus. It only moves on if the person has not gone elsewhere.
+        const focus = document.activeElement;
+        if (next && (!focus || focus === document.body)) this.want = next;
+        this.stay(id);
+        change();
+      },
+      this.calm() ? 0 : ms,
+    );
+  }
+  finish(id) {
+    const task = this.task(id),
+      { leaving } = this.state;
+    if (!task || leaving[id]) return;
+    if (task.completed) return this.reopen(id);
+    if (leaving[task.goal]) return;
+    this.sealStep();
+    const goal = task.goal && this.goal(task.goal) ? task.goal : null;
+    const { edit } = this.state;
+    if (goal) {
+      // Two class names take turns, so ticking quickly restarts the ring’s bounce.
+      const glow = (this.glow = (this.glow || 0) + 1);
+      this.set({ lit: goal });
+      setTimeout(() => this.glow === glow && this.set({ lit: null }), 1300);
+    }
+    this.set({ step: null, cal: null, edit: edit?.goal ? edit : null });
+    this.leave(id, 'done', this.state.view === 'goals' ? 480 : 430, () => {
+      const inside = goal && this.find(`[data-row="${goal}"]`)?.contains(document.activeElement);
+      if (this.state.edit?.goal) this.want = 'step-' + goal;
+      else if (inside && this.state.view === 'goals') {
+        this.want = 't' + goal;
+        this.still = true;
+      }
+      this.changeTask(id, { completed: true, completedAt: new Date().toISOString() });
+      if (goal) this.bump('goals');
+    });
+    const { done, all } = goal ? this.progress(goal) : {};
+    this.did(goal ? (done === all ? 'Every step done.' : `${done} of ${all} steps done.`) : 'Done.', () => {
+      if (!this.state.edit?.goal) this.want = 't' + id;
+      this.skipFold();
+      this.stay(id);
+      this.changeTask(id, { completed: false, completedAt: null });
+    });
+  }
+  reopen(id) {
+    const { completedAt } = this.task(id);
+    this.leave(id, 'away', 210, () => this.changeTask(id, { completed: false, completedAt: null }));
+    this.did('Back on your list.', () => {
+      this.stay(id);
+      this.changeTask(id, { completed: true, completedAt });
+    });
+  }
+  /** What comes back is there at once, instead of unfolding while the rest is already in place. */
+  skipFold() {
+    this.instant = true;
+    setTimeout(() => (this.instant = false), 80);
+  }
+  /** `when` is { date, plan }. */
+  move(id, when, message) {
+    const task = this.task(id);
+    if (!task || this.state.leaving[id]) return;
+    this.commit();
+    const was = { date: task.date, plan: task.plan };
+    const { view } = this.state,
+      to = placeOf({ ...task, ...when });
+    if (view.startsWith('#') || to === view) {
+      this.want = 't' + id;
+      this.rise();
+      this.changeTask(id, when);
+    } else {
+      const title = this.task(id).title;
+      this.show(to);
+      this.set({ ghosts: this.fly(this.find(`[data-row="${id}"]`), to, title) });
+      this.leave(id, 'away', 210, () => this.changeTask(id, when));
+      this.bump(to, 240);
+    }
+    this.set({ edit: null, cal: null });
+    this.did(message, () => {
+      this.want = 't' + id;
+      this.rise();
+      this.stay(id);
+      this.changeTask(id, was);
+    });
+  }
+  putBack(task, index) {
+    const tasks = this.state.tasks.filter((t) => t.id !== task.id);
+    tasks.splice(Math.min(index, tasks.length), 0, task);
+    this.stay(task.id);
+    this.set({ tasks });
+  }
+  remove(id) {
+    const task = this.task(id);
+    if (!task || this.state.leaving[id]) return;
+    const index = this.state.tasks.indexOf(task);
+    this.leave(id, 'away', 210, () => this.set({ tasks: this.state.tasks.filter((t) => t.id !== id) }));
+    this.set({ edit: null, cal: null });
+    this.did('Deleted.', () => {
+      this.want = 't' + id;
+      this.putBack(task, index);
+    });
+  }
+  /** Swap a task with its neighbour in the list on screen. Returns whether it moved. */
+  reorder(id, by) {
+    const { tasks, view } = this.state,
+      list = tasksIn(tasks, view),
+      task = this.task(id),
+      other = list[list.indexOf(task) + by];
+    // In This week the day decides, so order only matters within a day.
+    if (!task || !other || view === 'done' || (view === 'week' && other.date !== task.date)) return false;
+    this.rise();
+    this.set({ tasks: moveTask(tasks, id, other.id, by > 0) });
+    return true;
+  }
+  reorderKey(id, by) {
+    const order = this.state.tasks.map((t) => t.id),
+      circle = document.activeElement.classList.contains('circle');
+    if (!this.reorder(id, by)) return;
+    this.want = (circle ? 'c' : 't') + id;
+    this.did('Moved.', () => this.set({ tasks: restoreOrder(this.state.tasks, order) }));
+  }
+  /** Drag a row to a new place. A press that hardly moves is still a click. */
+  lift(id, event) {
+    const { edit, leaving, view } = this.state;
+    if (event.button || event.pointerType !== 'mouse' || edit?.id === id || leaving[id] || view === 'done')
+      return;
+    if (event.target.closest('.circle')) return;
+    let from = event.clientY,
+      lifted = false;
+    const order = this.state.tasks.map((t) => t.id);
+    this.track(
+      (e) => {
+        let dy = e.clientY - from;
+        if (!lifted && Math.abs(dy) < 6) return;
+        lifted = true;
+        const row = this.find(`[data-row="${id}"]`);
+        if (!row) return;
+        const list = row.closest('[data-list]'),
+          edge = list.getBoundingClientRect(),
+          foot = list.querySelector('.dock')?.offsetHeight || 0,
+          nudge = e.clientY < edge.top + 24 ? -8 : e.clientY > edge.bottom - foot - 12 ? 8 : 0,
+          before = list.scrollTop;
+        if (nudge) list.scrollTop += nudge;
+        from -= list.scrollTop - before;
+        dy = e.clientY - from;
+        for (const by of [1, -1]) {
+          const beside = by > 0 ? row.nextElementSibling : row.previousElementSibling;
+          const size = beside?.dataset.row && beside.offsetHeight + 8;
+          if (size && dy * by > size / 2 + 4 && this.reorder(id, by)) {
+            from += size * by;
+            dy -= size * by;
+            break;
+          }
+        }
+        this.set({ drag: { id, dy } });
+      },
+      () => {
+        if (!lifted) return;
+        this.set({ drag: null });
+        // The click that ends a drag should not open the task.
+        const swallow = (e) => {
+          e.stopPropagation();
+          e.preventDefault();
+        };
+        this.el.addEventListener('click', swallow, { capture: true, once: true });
+        setTimeout(() => this.el.removeEventListener('click', swallow, { capture: true }), 0);
+        if (order.join() !== this.state.tasks.map((t) => t.id).join())
+          this.did('Moved.', () => {
+            this.rise();
+            this.set({ tasks: restoreOrder(this.state.tasks, order) });
+          });
+      },
+    );
+  }
+
+  // ---------- opening and editing
+  open(id, isGoal = false) {
+    const item = isGoal ? this.goal(id) : this.task(id);
+    if (!item || this.state.leaving[id]) return;
+    this.commit();
+    this.want = isGoal ? 'step-' + id : item.completed ? 't' + id : 'edit';
+    if (isGoal) this.changeGoal(id, { open: true });
+    this.set({
+      edit: { id, goal: isGoal, draft: (isGoal ? this.goal(id) : this.task(id)).title },
+      pick: null,
+      hold: false,
+      step: null,
+      cal: null,
+      panel: null,
+    });
+  }
+  /** Keep the words being edited. */
+  commit() {
+    const { edit } = this.state;
+    if (!edit) return;
+    const key = edit.goal ? 'goals' : 'tasks',
+      old = this.state[key].find((x) => x.id === edit.id);
+    if (!old || !edit.draft.trim() || edit.draft.trim() === old.title) return;
+    const read = edit.goal ? { title: edit.draft.trim() } : parseEdit(edit.draft, this.state.categories);
+    if (read.bucket) read.bucket = this.addCategory(read.bucket);
+    const was = Object.fromEntries(Object.keys(read).map((k) => [k, old[k]]));
+    const change = (fields) =>
+      this.set({ [key]: this.state[key].map((x) => (x.id === edit.id ? { ...x, ...fields } : x)) });
+    change(read);
+    this.set({ edit: { ...edit, draft: read.title } });
+    this.did('Changed.', () => {
+      this.want = 't' + edit.id;
+      change(was);
+      return 'Words put back.';
+    });
+  }
+  close(keep) {
+    const { edit } = this.state;
+    if (!edit) return;
+    if (edit.goal) return this.fold(edit.id, 't', keep);
+    this.want = 't' + edit.id;
+    if (keep) this.commit();
+    this.set({ edit: null, cal: null });
+  }
+  /** Close a goal. Clicking elsewhere only stops editing it; this is its arrow or Escape. */
+  fold(id, focus, keep) {
+    if (keep) this.commit();
+    this.want = focus + id;
+    this.still = true;
+    setTimeout(() => {
+      const target = this.find(`[data-k="${focus}${id}"]`);
+      if (target) this.reveal(target);
+    }, 200);
+    this.changeGoal(id, { open: false });
+    this.set({ pick: null, edit: null });
+  }
+  toggleGoal(id, isOpen, event) {
+    if (isOpen) return this.fold(id, 'c', true);
+    // An opening goal can scroll its arrow away. A second click in the same spot still closes it.
+    if (event.detail) this.spot = { id, x: event.clientX, y: event.clientY, at: Date.now() };
+    this.open(id, true);
+  }
+  /** Start working inside an open goal. */
+  touch(id, changes = {}) {
+    if (this.state.leaving[id]) return;
+    this.commit();
+    this.set({
+      hold: false,
+      pick: null,
+      step: null,
+      cal: null,
+      edit: { id, goal: true, draft: this.goal(id).title },
+      ...changes,
+    });
+  }
+  goTo(goal) {
+    this.unhover();
+    this.commit();
+    this.set({ view: 'goals', span: goal.when, edit: null });
+    this.show('goals');
+    this.open(goal.id, true);
+  }
+  setIcon(id, name) {
+    const goal = this.goal(id),
+      was = goal.icon;
+    this.want = 'ring-' + id;
+    this.set({ pick: null });
+    if (this.iconOf(goal) === name) return;
+    this.changeGoal(id, { icon: name });
+    this.did('New icon.', () => this.changeGoal(id, { icon: was }));
+  }
+  openStep(task) {
+    this.sealStep();
+    this.stepMark = { id: task.id, was: task.title };
+    this.want = 'stept-' + task.id;
+    this.touch(task.goal, { step: task.id, stepText: task.title, stepWas: task.title });
+  }
+  closeStep(task, keep) {
+    if (!keep) {
+      this.changeTask(task.id, { title: this.state.stepWas });
+      this.stepMark = null;
+    }
+    this.want = 'step-' + task.goal;
+    this.set({ step: null, cal: null });
+  }
+  /** A step’s words are saved as they are typed. When it closes, that becomes one thing to undo. */
+  sealStep(tell = false) {
+    const mark = this.stepMark;
+    this.stepMark = null;
+    const task = mark && this.task(mark.id);
+    if (!task || task.title === mark.was) return;
+    const back = () => {
+      this.want = 'stepd-' + mark.id;
+      this.set({ step: null });
+      this.changeTask(mark.id, { title: mark.was });
+      return 'Words put back.';
+    };
+    if (tell) this.did('Changed.', back);
+    else this.history.push(back);
+  }
+  setStepDay(task, when, message) {
+    this.sealStep();
+    const was = { date: task.date, plan: task.plan },
+      place = placeOf({ ...task, ...when });
+    this.want = 'stepd-' + task.id;
+    this.still = true;
+    this.set({ step: null, cal: null });
+    this.changeTask(task.id, when);
+    if (place) {
+      this.show(place);
+      this.bump(place, 120);
+    }
+    this.did(message, () => {
+      this.want = 'stepd-' + task.id;
+      this.changeTask(task.id, was);
+    });
+  }
+  removeStep(task) {
+    this.sealStep();
+    const index = this.state.tasks.findIndex((t) => t.id === task.id),
+      kept = this.state.tasks[index],
+      open = this.state.step === task.id;
+    this.want = 'step-' + task.goal;
+    const height = this.find(`[data-step="${task.id}"]`)?.offsetHeight ?? 37;
+    this.set({ step: null, cal: null });
+    this.leave(
+      task.id,
+      'away',
+      210,
+      () => this.set({ tasks: this.state.tasks.filter((t) => t.id !== task.id) }),
+      { height, open },
+    );
+    this.did('Step deleted.', () => {
+      this.skipFold();
+      this.seek = task.goal;
+      this.putBack(kept, index);
+    });
+  }
+
+  // ---------- goals
+  /** Rows that swap places should not animate from their old sizes. */
+  snap(change) {
+    const lists = this.finds('[data-rows="goals"]');
+    for (const list of lists) list.classList.add('snap');
+    change();
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        for (const list of lists) list.classList.remove('snap');
+      }),
+    );
+  }
+  showSpan(span, focus) {
+    this.snap(() => {
+      this.commit();
+      if (focus) {
+        this.want = 'span-' + span;
+        this.still = true;
+      }
+      this.set({ span, edit: null, pick: null });
+    });
+  }
+  /** Finish a goal, or let it go. */
+  goalAway(id, won) {
+    if (!this.goal(id) || this.state.leaving[id]) return;
+    this.commit();
+    const goal = this.goal(id),
+      { goals, tasks, edit } = this.state,
+      row = this.find(`[data-row="${id}"]`),
+      beside = [row?.nextElementSibling, row?.previousElementSibling].find((n) => n?.dataset.row),
+      next = beside ? 't' + beside.dataset.row : 'tab-goals',
+      asking = isOver(goal) && !this.state.kept.includes(id),
+      index = goals.indexOf(goal),
+      steps = tasks.filter((t) => t.goal === id).map((t) => ({ id: t.id, plan: t.plan }));
+    if (won && !this.calm()) this.celebrate(id);
+    this.leave(
+      id,
+      won ? 'won' : 'away',
+      won ? 420 : 210,
+      () =>
+        this.snap(() => {
+          const focus = document.activeElement;
+          if (!focus || focus === document.body || focus.closest('[data-rows]'))
+            this.want = beside ? next : 'new-goals';
+          if (won) return this.changeGoal(id, { won: true, wonAt: new Date().toISOString(), open: false });
+          this.set({
+            goals: this.state.goals.filter((g) => g.id !== id),
+            // Steps are ordinary tasks, so they stay. One without a day goes to Someday.
+            tasks: this.state.tasks.map((t) =>
+              t.goal === id
+                ? { ...t, goal: null, plan: t.plan || (t.date || t.completed ? null : 'someday') }
+                : t,
+            ),
+          });
+        }),
+      { open: (goal.open && !asking) || edit?.id === id },
+    );
+    this.want = next;
+    this.still = true;
+    this.set({ edit: null, pick: null });
+    this.did(won ? 'You did it.' : asking ? 'Let go. That’s fine.' : 'Goal deleted.', () => {
+      const list = this.state.goals.filter((g) => g.id !== id);
+      list.splice(index, 0, goal);
+      this.want = 't' + id;
+      this.stay(id);
+      this.set({
+        goals: list,
+        tasks: this.state.tasks.map((t) => {
+          const step = steps.find((x) => x.id === t.id);
+          return step ? { ...t, goal: id, plan: t.date ? t.plan : step.plan } : t;
+        }),
+      });
+    });
+  }
+  /** Eight dots leave the finished ring and fly into the brain. */
+  celebrate(id) {
+    const brain = this.box(this.find('.brain')),
+      ring = this.box(this.find(`[data-ring="${id}"]`));
+    this.set({
+      ghosts: Array.from({ length: 8 }, (_, index) => {
+        const angle = (index * Math.PI) / 4 - Math.PI / 2,
+          x = ring.x + ring.w / 2 + 12.5 * Math.cos(angle) - 3,
+          y = ring.y + ring.h / 2 + 12.5 * Math.sin(angle) - 3;
+        const dx = brain.x + brain.w / 2 - x - 3,
+          dy = brain.y + brain.h / 2 - y - 3;
+        return { kind: 'dot', x, y, w: 6, h: 6, dx, dy, delay: index * 28 };
+      }),
+    });
+    this.later(470, () => this.nod());
+    this.later(900, () => this.set({ ghosts: [] }));
+  }
+  bringBack(goal) {
+    this.want = 't' + goal.id;
+    this.changeGoal(goal.id, { won: false });
+    this.say('Back on it.');
+  }
+  carry(goal, nextId) {
+    const was = goal.when,
+      when = carryOn(goal);
+    this.want = 't' + (nextId || goal.id);
+    this.changeGoal(goal.id, { when });
+    this.set({ kept: [...this.state.kept, goal.id] });
+    this.did(`On to ${isYear(when) ? when : quarterName(when)}.`, () => {
+      this.want = 't' + goal.id;
+      this.set({ kept: this.state.kept.filter((id) => id !== goal.id) });
+      this.changeGoal(goal.id, { when: was });
+    });
+  }
+
+  // ---------- the Monday nudge
+  nextNudge() {
+    const { goals, tasks, remind, nudged, welcome } = this.state;
+    if (welcome !== 'done') return null;
+    return goalToNudge(goals, tasks, { remind, nudged })?.id || null;
+  }
+  answerNudge(step) {
+    const { nudge, nudged, remind, nudgeOut } = this.state,
+      goal = this.goal(nudge);
+    if (!goal || nudgeOut) return;
+    const typed = step ? parseCapture(step, this.state.categories) : null;
+    const task =
+      typed &&
+      captureTask(typed.title, {
+        ...this.whenFor(typed, 'today'),
+        goal: goal.id,
+        dueDate: typed.dueDate || null,
+        bucket: typed.bucket ? this.addCategory(typed.bucket) : '',
+      });
+    const place = task && placeOf(task);
+    if (place === 'today') {
+      this.from = this.box(this.find('[data-k="nudge-i"]').closest('form'));
+      this.landed = [task.id];
+    }
+    if (task) {
+      this.show(place);
+      this.set({ tasks: [...this.state.tasks, task] });
+      this.freshen([task.id]);
+      this.nod();
+      this.bump(place, 60);
+    }
+    this.want = 'new-today';
+    this.set({ nudgeOut: true, nudgeText: '', nudged: reminderPeriod(remind) });
+    this.changeGoal(goal.id, { nudged: dayKey() });
+    setTimeout(
+      () => this.state.nudgeOut && this.set({ nudge: null, nudgeOut: false }),
+      this.calm() ? 0 : 210,
+    );
+    const later = remind === 'Monthly' ? 'Next month, then.' : 'Next Monday, then.';
+    this.did(task ? `Saved to ${this.nameOf(place)}.` : later, () => {
+      this.want = 'nudge-i';
+      this.changeGoal(goal.id, { nudged: goal.nudged });
+      this.set({ nudge: goal.id, nudgeOut: false, nudged });
+      if (task) this.set({ tasks: this.state.tasks.filter((t) => t.id !== task.id) });
+    });
+  }
+  setRemind(remind) {
+    this.want = 'bell';
+    this.set({ remind, bell: false });
+    this.set({ nudge: remind === 'Never' ? null : this.state.nudge });
+    this.say(remind === 'Never' ? 'Reminders are off.' : `Reminders on: ${remind}.`);
+  }
+
+  // ---------- tabs and panels
+  nameOf(id) {
+    const names = {
+      today: 'Today',
+      week: 'This week',
+      someday: 'Someday',
+      goals: 'Goals',
+      done: 'Done',
+    };
+    return names[id] || id.slice(1);
+  }
+  tabs() {
+    return this.state.views.filter((v) => v.on).map((v) => v.id);
+  }
+  /** One list, or two side by side when there is room. */
+  columns() {
+    const tabs = this.tabs(),
+      at = tabs.indexOf(this.state.view),
+      beside = this.state.width >= wide && tabs.length > 1 ? tabs[at + 1] || tabs[at - 1] : null;
+    return [this.state.view, beside].filter(Boolean).sort((a, b) => tabs.indexOf(a) - tabs.indexOf(b));
+  }
+  go(id) {
+    this.commit();
+    this.set({ view: id, edit: null, pick: null, panel: null });
+  }
+  togglePanel(panel) {
+    this.commit();
+    this.set({ edit: null, renaming: null, panel: this.state.panel ? null : panel });
+  }
+  /** Go between the two panels, keeping the keyboard in place. */
+  showPanel(panel) {
+    this.want = panel === 'assistant' ? 'panel-back' : 'panel-assistant';
+    this.set({ panel });
+  }
+  flip(id) {
+    const on = this.isOn(id);
+    if (on) this.hide(id);
+    else {
+      this.show(id);
+      this.bump(id);
+    }
+    if (on && this.state.view === id) this.set({ view: 'today' });
+  }
+  orderTab(id, by) {
+    const views = [...this.state.views],
+      from = views.findIndex((v) => v.id === id),
+      to = from + by;
+    if (to < 0 || to >= views.length) return false;
+    views.splice(to, 0, views.splice(from, 1)[0]);
+    this.want = 'grip-' + id;
+    this.set({ views });
+    return true;
+  }
+  grabTab(id, event) {
+    event.preventDefault();
+    let from = event.clientY;
+    this.set({ grab: { id, dy: 0 } });
+    this.track(
+      (e) => {
+        let dy = e.clientY - from;
+        for (const by of [1, -1])
+          if (dy * by > 18 && this.orderTab(id, by)) {
+            from += 34 * by;
+            dy -= 34 * by;
+          }
+        this.set({ grab: { id, dy: Math.max(-26, Math.min(26, dy)) } });
+      },
+      () => this.set({ grab: null }),
+    );
+  }
+  track(move, done) {
+    const up = () => {
+      removeEventListener('pointermove', move);
+      removeEventListener('pointerup', up);
+      removeEventListener('pointercancel', up);
+      done();
+    };
+    addEventListener('pointermove', move);
+    addEventListener('pointerup', up);
+    addEventListener('pointercancel', up);
+  }
+  native(message) {
+    if (native) postNative(message);
+    else this.say('This part belongs to the Mac app.');
+  }
+  /** The page fills the window, title bar included, so its header moves the window. */
+  dragWindow() {
+    if (native) postNative({ type: 'drag' });
+  }
+  pin() {
+    const pinned = !this.state.pinned;
+    this.set({ pinned });
+    this.say(pinned ? 'Staying on top.' : 'No longer on top.');
+    if (native) postNative({ type: 'pin', enabled: pinned });
+  }
+  async copySetup(text) {
+    let copied = -1;
+    if (native) {
+      postNative({ type: 'copy', text });
+      copied = 1;
+    } else
+      try {
+        await navigator.clipboard.writeText(text);
+        copied = 1;
+      } catch {}
+    this.set({ copied });
+  }
+
+  // ---------- first launch
+  /** Each step is stored, so quitting halfway picks up in the same place. */
+  setWelcome(welcome) {
+    this.set({ welcome });
+    if (native) postNative({ type: 'welcome', step: welcome });
+    if (welcome === 'done') this.want = 'new-' + this.state.view;
+  }
+
+  // ---------- hover, clicks and keys
+  /** Which goal a step belongs to and what else is lined up, or what a note says. */
+  hover(event) {
+    const mark = event.target.closest('[data-goal],[data-note]'),
+      byKey = event.type === 'focusin';
+    if (!mark) return this.unhover();
+    if (mark === this.hovered || (byKey ? !mark.matches(':focus-visible') : event.pointerType !== 'mouse'))
+      return;
+    this.unhover();
+    this.hovered = mark;
+    this.hoverTimer = setTimeout(
+      () => {
+        if (!mark.isConnected) return;
+        const row = mark.closest('[data-row]'),
+          at = this.box(mark),
+          card = this.box(row),
+          { width, height } = this.state,
+          up = card.y + card.h + 100 > height && card.y > 160;
+        const place = {
+          right: Math.max(12, width - at.x - at.w - 4),
+          ...(up ? { bottom: height - card.y + 4 } : { top: card.y + card.h + 4 }),
+        };
+        if (mark.dataset.note) {
+          this.set({ hover: { note: this.task(mark.dataset.note)?.notes, list: [], ...place } });
+          return;
+        }
+        const goal = this.goal(mark.dataset.goal);
+        if (!goal) return;
+        const others = this.steps(goal.id)
+          .filter((t) => t.id !== row.dataset.row && !this.state.leaving[t.id])
+          .filter((t) => tasksIn([t], row.parentNode.dataset.rows).length)
+          .map((t) => t.title);
+        const list = others.length > 3 ? [...others.slice(0, 2), `and ${others.length - 2} more`] : others;
+        this.set({ hover: { title: goal.title, list, ...place } });
+      },
+      byKey ? 0 : 220,
+    );
+  }
+  unhover() {
+    this.hovered = null;
+    clearTimeout(this.hoverTimer);
+    if (this.state.hover) this.set({ hover: null });
+  }
+  /** Clicking away keeps what was typed and stops editing. An open goal stays open. */
+  outside(event) {
+    delete this.el.dataset.keys;
+    this.unhover();
+    const { edit } = this.state;
+    if (!edit || event.target.closest('[data-k="undo"]')) return;
+    if (event.target.closest(`[data-row="${edit.id}"]`)) return;
+    const end = () => {
+      if (this.state.edit?.id !== edit.id) return;
+      this.commit();
+      this.set({ edit: null, pick: null, cal: null });
+    };
+    if (!event.target.closest('[data-list] button, .add')) return end();
+    // The card closes under the pointer, so let the click land on what was pressed first.
+    let timer;
+    const finish = () => {
+      clearTimeout(timer);
+      removeEventListener('click', finish);
+      removeEventListener('pointercancel', finish);
+      removeEventListener('pointerup', up);
+      setTimeout(end, 0);
+    };
+    const up = () => (timer = setTimeout(finish, 400));
+    addEventListener('click', finish);
+    addEventListener('pointercancel', finish);
+    addEventListener('pointerup', up);
+  }
+  keys(event) {
+    const { key, target } = event,
+      command = event.metaKey || event.ctrlKey;
+    if (key === 'Tab' || /^Arrow/.test(key)) this.el.dataset.keys = 1;
+    if (key === 'Escape') this.unhover();
+    if (command && !event.altKey && !event.shiftKey) {
+      const typing = /INPUT|TEXTAREA/.test(target.tagName) && target.value;
+      if (key.toLowerCase() === 'z' && !typing && this.history.length) {
+        event.preventDefault();
+        return this.undo();
+      }
+      const tab = /^[1-9]$/.test(key) && this.tabs()[key - 1];
+      if (tab) {
+        event.preventDefault();
+        this.go(tab);
+        this.want = tab === 'done' ? 'tab-done' : 'new-' + tab;
+      }
+      return;
+    }
+    if (event.defaultPrevented || event.isComposing) return;
+    if (key === 'Escape') {
+      event.preventDefault();
+      return this.stepBack();
+    }
+    this.listKeys(event);
+  }
+  /** Escape backs out one step at a time: whatever is open first, then the window itself. */
+  stepBack() {
+    const { pick, edit, bell, panel, renaming } = this.state;
+    if (pick) {
+      this.want = 'ring-' + pick;
+      this.set({ pick: null });
+    } else if (edit) this.close(true);
+    else if (bell) {
+      this.want = 'bell';
+      this.set({ bell: false });
+    } else if (renaming) this.set({ renaming: null });
+    else if (panel) {
+      this.want = 'arrange';
+      panel === 'assistant' ? this.showPanel('views') : this.set({ panel: null });
+    } else if (native) postNative({ type: 'hide' });
+  }
+  /** Lists work like other Mac task apps: arrows move, Space completes, Return edits, Delete removes. */
+  listKeys(event) {
+    const { key, target } = event,
+      { view } = this.state;
+    const stops = this.finds(`[data-list="${view}"] [data-row]:not([inert])`).map(
+      (row) => row.querySelector(view === 'goals' ? '.title' : '.circle') || row.querySelector('button'),
+    );
+    if (target.dataset.k === 'new-' + view) {
+      if (key === 'ArrowUp' && stops.length) {
+        event.preventDefault();
+        stops.at(-1).focus();
+        this.reveal(stops.at(-1));
+      }
+      return;
+    }
+    const row = target.closest('[data-row]');
+    if (!row || !target.matches('.title, .circle') || target.closest('[data-step]')) return;
+    const id = row.dataset.row,
+      at = stops.findIndex((stop) => row.contains(stop));
+    if (key === 'ArrowUp' || key === 'ArrowDown') {
+      event.preventDefault();
+      const by = key === 'ArrowUp' ? -1 : 1;
+      if (event.altKey) return this.task(id) && this.reorderKey(id, by);
+      const next = stops[at + by] || (by > 0 && this.find(`[data-k="new-${view}"]`));
+      if (!next) return;
+      next.focus({ preventScroll: true });
+      this.reveal(next);
+    } else if (key === 'Enter' && target.matches('.circle')) {
+      event.preventDefault();
+      if (this.task(id)) this.open(id);
+    } else if ((key === 'Backspace' || key === 'Delete') && this.task(id)) {
+      event.preventDefault();
+      this.remove(id);
+    }
+  }
+
+  // ---------- time, the window and the Mac
+  /** Braino can stay open for days, so lists catch up when the date changes. */
+  refreshDay() {
+    const { day, edit, drag, span } = this.state;
+    if (day === dayKey() || edit || drag) return;
+    const quarter = quarterOf(new Date(day + 'T12:00:00'));
+    this.set({ day: dayKey(), kept: [], span: span === quarter ? quarterOf() : span });
+    this.set({ nudge: this.nextNudge() });
+  }
+  isEditing() {
+    const active = document.activeElement;
+    return !!active?.closest('input, textarea') && !active.closest('.dock');
+  }
+  /** The shortcut always goes to the add box. */
+  capture() {
+    this.refreshDay();
+    if (this.state.panel) this.set({ panel: null });
+    if (this.state.edit) {
+      this.commit();
+      this.set({ edit: null });
+    }
+    if (this.state.view === 'done') this.set({ view: 'today' });
+    this.want = 'new-' + this.state.view;
+    this.set({});
+  }
+  listen() {
+    const { el } = this;
+    // On the document, so keys still work when nothing has focus.
+    document.addEventListener('keydown', (e) => this.keys(e));
+    el.addEventListener('paste', (e) => {
+      const key = e.target.dataset?.k;
+      if (key?.startsWith('new-')) this.paste(key.slice(4), e);
+    });
+    for (const type of ['pointerover', 'pointermove', 'focusin'])
+      el.addEventListener(type, (e) => this.hover(e));
+    for (const type of ['pointerleave', 'focusout']) el.addEventListener(type, () => this.unhover());
+    el.addEventListener(
+      'scroll',
+      () => {
+        this.measureEdges();
+        this.unhover();
+      },
+      { capture: true, passive: true },
+    );
+    el.addEventListener('pointermove', (e) => {
+      if (this.spot && Math.hypot(e.clientX - this.spot.x, e.clientY - this.spot.y) > 14) this.spot = null;
+    });
+    el.addEventListener(
+      'click',
+      (e) => {
+        const { spot } = this,
+          { edit, pick, step } = this.state;
+        this.spot = null;
+        if (!spot || Date.now() - spot.at > 1200 || edit?.id !== spot.id || pick || step) return;
+        e.stopPropagation();
+        e.preventDefault();
+        this.fold(spot.id, 'c', true);
+      },
+      { capture: true },
+    );
+    // Clicking a card’s empty space should not take the caret out of its words.
+    el.addEventListener('mousedown', (e) => {
+      if (e.target.closest('.row.editing') && !e.target.closest('input, textarea, button'))
+        e.preventDefault();
+    });
+    new ResizeObserver(() => {
+      const { width, height } = this.state;
+      if (el.clientWidth !== width || el.clientHeight !== height)
+        this.set({ width: el.clientWidth, height: el.clientHeight });
+      this.slideTabs(0);
+    }).observe(el);
+    setInterval(() => this.refreshDay(), 30000);
+    document.addEventListener('visibilitychange', () => document.hidden || this.refreshDay());
+    // Returning to Braino keeps an edit in progress.
+    addEventListener('focus', () => this.isEditing() || this.state.edit || this.capture());
+  }
 }
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && pointerReorder) {
-    e.preventDefault();
-    endPointerReorder(false);
-  }
+
+const app = new Braino(document.querySelector('.window'));
+Object.assign(window, {
+  brainoFocusCapture: () => app.capture(),
+  brainoSaveFailed: (problem) => app.set({ problem }),
+  brainoSay: (message) => app.say(message),
+  brainoSetShortcut: (shortcut) => app.set({ shortcut }),
+  // The shortcut brought Braino back, which is what the first introduction card asks for.
+  brainoSummoned: () => app.state.welcome === 'shortcut' && app.setWelcome('login'),
+  brainoArrive: (items, who) => app.arrive(items, who),
+  brainoAssistants: (assistants) => app.set({ assistants }),
 });
-// Command–1, 2 and 3 switch between Today, This week and Someday.
-document.addEventListener('keydown', (e) => {
-  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || !['1', '2', '3'].includes(e.key)) return;
-  e.preventDefault();
-  $('nav').querySelectorAll('button')[e.key - 1].click();
-  focusCapture();
-});
-// Escape backs out one step at a time: anything open first, then the window itself.
-document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
-  const open = tasks.find((t) => expanded.has(t.id));
-  if (open) closePanel(open);
-  else if (!$('.capture-details').hidden) {
-    resetCaptureOptions();
-    $('#new-task').focus();
-  } else if (nativeData) postNative({ type: 'hide' });
-});
-// Lists work like other Mac task apps: arrows move, Space completes, Return edits, Delete removes.
-document.addEventListener('keydown', (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.isComposing) return;
-  const from = document.activeElement;
-  const checks = [...document.querySelectorAll('.tasks .check:not(:disabled)')].filter((n) => n.offsetParent);
-  if (from === $('#new-task')) {
-    if (e.key !== 'ArrowUp' || !checks.length) return;
-    e.preventDefault();
-    checks.at(-1).focus();
-    return;
-  }
-  const index = checks.indexOf(from);
-  if (index < 0) return;
-  const id = from.closest('.task').dataset.id;
-  if (e.key === 'ArrowUp') checks[index - 1]?.focus();
-  else if (e.key === 'ArrowDown') {
-    if (checks[index + 1]) checks[index + 1].focus();
-    else if (view !== 'This week') $('#new-task').focus();
-  } else if (e.key === 'Enter') {
-    const title = from.closest('.task').querySelector('.title');
-    title.focus();
-    title.setSelectionRange(title.value.length, title.value.length);
-  } else if (e.key === 'Backspace' || e.key === 'Delete') {
-    const next = neighbourId(id);
-    deleteTask(tasks.find((t) => t.id === id));
-    focusTask(next);
-  } else return;
-  e.preventDefault();
-});
-// Command-Z undoes the last action, unless there is text it should undo instead.
-document.addEventListener('keydown', (e) => {
-  if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'z') return;
-  const from = document.activeElement;
-  const undo = $('.status button');
-  if (undo.hidden || (from?.matches('input, textarea') && from.value)) return;
-  e.preventDefault();
-  undo.click();
-});
+if (native) {
+  document.documentElement.classList.add('desktop');
+  postNative({ type: 'ready' });
+}
