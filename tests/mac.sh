@@ -52,7 +52,7 @@ expect "a step belongs to its goal" 'tasks[-1]["goal"] == goals[0]["id"] and "sc
 
 click -67 19
 snap 08-arrange
-click -80 110
+click -54 140 # The switch for This week.
 expect "buttons in the title bar work, and so does the panel under them" 'any(v["id"] == "week" and not v["on"] for v in setup["views"])'
 click -67 19
 before=$(frame)
