@@ -26,6 +26,7 @@ test('A task that falls due reaches Today, wherever it was planned', () => {
   assert.equal(m.placeOf(task('x', { dueDate: '2026-07-23' }), now), 'someday');
   assert.equal(m.dueLabel('2026-07-21', now), 'Overdue');
   assert.equal(m.dueLabel('2026-07-22', now), 'Due today');
+  assert.equal(m.dueLabel('2026-07-23', now), 'Due tomorrow');
   assert.equal(m.dueLabel('2026-07-24', now), 'Due Fri');
 });
 test('This week is in day order, categories cross lists, and Done is newest first', () => {

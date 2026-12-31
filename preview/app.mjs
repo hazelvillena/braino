@@ -264,25 +264,28 @@ export class Braino {
       loose = !!header?.classList.contains('loose'),
       top = 10 + (header && !loose ? header.offsetHeight + 8 : 0);
     const go = (by) => list.scrollTo({ top: list.scrollTop + by, behavior: this.calm() ? 'auto' : 'smooth' });
+    // While a tall goal scrolls under its own name, stop where the next whole step begins.
+    const name = row.querySelector('.goal-head'),
+      steps = name ? [...row.querySelectorAll('[data-step]')] : [];
+    const rest = (by) => {
+      if (!steps.length || row.offsetHeight <= list.offsetHeight - top - foot) return by;
+      const edge = name.offsetHeight + parseFloat(getComputedStyle(name).top) + 20;
+      const gap = steps.map((x) => x.getBoundingClientRect().top - b.top - by - edge).find((v) => v >= -1);
+      if (gap === undefined || gap >= 60) return by;
+      by += Math.max(0, gap);
+      const had = parseFloat(list.style.getPropertyValue('--extra')) || 0,
+        short = by - (list.scrollHeight - list.scrollTop - list.clientHeight - had);
+      list.style.setProperty('--extra', Math.ceil(Math.max(0, short)) + 'px');
+      return by;
+    };
     if (a.bottom > b.bottom - foot) {
-      let by = a.bottom - b.bottom + foot;
-      const name = row.querySelector('.goal-head'),
-        steps = name ? [...row.querySelectorAll('[data-step]')] : [];
-      if (steps.length && row.offsetHeight > list.offsetHeight - top - foot) {
-        const edge = name.offsetHeight + parseFloat(getComputedStyle(name).top) + 20;
-        const extra = steps
-          .map((q) => q.getBoundingClientRect().top - b.top - by - edge)
-          .find((v) => v >= -1);
-        if (extra !== undefined && extra < 60) {
-          by += Math.max(0, extra);
-          const had = parseFloat(list.style.getPropertyValue('--extra')) || 0;
-          const short = by - (list.scrollHeight - list.scrollTop - list.clientHeight - had);
-          list.style.setProperty('--extra', Math.ceil(Math.max(0, short)) + 'px');
-        }
-      }
+      const by = rest(a.bottom - b.bottom + foot);
       go(loose && a.height < list.offsetHeight - 10 - foot ? Math.max(by, a.top - b.top - 10) : by);
     } else if (a.top - b.top < top && (a.height < list.offsetHeight - top - foot || !node.closest('form'))) {
       go(a.top - b.top - top);
+    } else if (name && name.getBoundingClientRect().top - row.getBoundingClientRect().top > 14) {
+      const by = rest(0);
+      if (by > 1) go(by);
     }
   }
   /** New rows rise out of the add box, or travel from where they were typed. */

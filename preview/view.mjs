@@ -495,7 +495,7 @@ function addBox(app, id) {
   const chips = [
     read.goal && 'Goal',
     read.date !== undefined && (read.date ? longDay(read.date) : 'Someday'),
-    read.dueDate && 'Due ' + longDay(read.dueDate),
+    read.dueDate && 'Due ' + longDay(read.dueDate).replace(/^To/, 'to'),
     read.bucket,
   ].filter(Boolean);
   const label = id === 'goals' ? goalPrompt(s).label : 'New task for ' + app.nameOf(id);

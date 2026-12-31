@@ -102,7 +102,8 @@ export const soonestFirst = (tasks) =>
 export function dueLabel(dueDate, now = new Date()) {
   if (!dueDate) return '';
   const away = daysAway(dueDate, now);
-  return away < 0 ? 'Overdue' : away === 0 ? 'Due today' : 'Due ' + shortDay(dueDate, now);
+  if (away < 0) return 'Overdue';
+  return 'Due ' + (['today', 'tomorrow'][away] || shortDay(dueDate, now));
 }
 /** Put a task before or after another one. */
 export function moveTask(tasks, id, targetId, after = false) {
