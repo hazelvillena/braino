@@ -139,7 +139,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
     let store = TaskStore()
     let inbox = Inbox()
     var inboxWatch: DispatchSourceFileSystemObject?
-    /// The latest press, so the page’s header can move the window with it.
+    /// The press that is being held, so the page’s header can move the window with it.
     var press: NSEvent?
     var window: NSWindow!
     var web: WKWebView!
@@ -203,7 +203,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         // Braino opens small, then keeps whatever size and place someone gives it.
         if !window.setFrameUsingName("Braino") { window.center() }
         window.setFrameAutosaveName("Braino")
-        NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in self?.press = event; return event }
+        NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { [weak self] event in
+            self?.press = event.type == .leftMouseDown ? event : nil
+            return event
+        }
         guard let ui = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "UI") else { fatalError("Shared UI missing") }
         web.loadFileURL(ui, allowingReadAccessTo: ui.deletingLastPathComponent())
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -323,7 +326,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
                 guard let text = body["text"] as? String else { return }
                 NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
             case "drag":
-                if let press, NSEvent.pressedMouseButtons & 1 == 1 { window.performDrag(with: press) }
+                if let press { window.performDrag(with: press) }
             case "zoom": window.performZoom(nil)
             case "hide": hideWindow()
             case "settings": showSettings()

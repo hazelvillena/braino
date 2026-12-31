@@ -13,8 +13,10 @@ click() { # A point in the window. Negative x counts from its right edge.
   IFS=, read -r x y w h <<< "$(frame)"
   osascript -l JavaScript tests/mouse.js $(( $1 < 0 ? x + w + $1 : x + $1 )) $(( y + $2 )); sleep 0.8
 }
+failures=0
+fail() { print "FAILED: $1"; failures=$((failures + 1)); snap "failed-$failures"; }
 expect() { # What to check, then a Python condition over the saved files.
-  python3 - "$data" "$2" <<'PY' && print "ok: $1" || { print "FAILED: $1"; snap failed; exit 1; }
+  python3 - "$data" "$2" <<'PY' && print "ok: $1" || fail "$1"
 import json, sys
 from pathlib import Path
 data = {p.stem: json.loads(p.read_text()) for p in Path(sys.argv[1]).glob('*.json')}
@@ -59,7 +61,7 @@ before=$(frame)
 IFS=, read -r x y w h <<< "$before"
 osascript -l JavaScript tests/mouse.js $((x + 230)) $((y + 19)) $((x + 330)) $((y + 79)); sleep 1
 print "window: $before, then $(frame)"
-[[ "$(frame)" != "$before" ]] || { print "FAILED: the header moves the window"; snap failed; exit 1; }
+[[ "$(frame)" != "$before" ]] && print "ok: the header moves the window" || fail "the header moves the window"
 snap 09-moved
 
 keys 'keystroke "1" using command down'
@@ -72,7 +74,7 @@ JSON
 sleep 2
 snap 10-assistant
 expect "what an assistant adds arrives while Braino is open" 'any(t["title"] == "Buy running shoes" and t["source"] == "Claude" for t in tasks) and goals[-1]["title"] == "Run a 10k"'
-[[ -z "$(ls "$data/inbox")" ]] || { print "FAILED: the inbox is emptied"; exit 1; }
+[[ -z "$(ls "$data/inbox")" ]] || fail "the inbox is emptied"
 keys 'keystroke "z" using command down'
 expect "one Undo takes it all back" 'all(t["title"] != "Buy running shoes" for t in tasks) and len(goals) == 1'
 
@@ -86,4 +88,5 @@ snap 13-smallest
 keys 'keystroke "," using command down'
 snap 14-settings
 kill -0 $pid
+[[ $failures == 0 ]] || { print "$failures checks failed."; exit 1; }
 print "The built app works with the keyboard, the mouse and an assistant."
