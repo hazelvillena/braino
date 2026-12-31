@@ -36,7 +36,7 @@ let tools = [
     tool("add_goal", "Add a goal",
          "Add one goal for a quarter or a year to Braino, with a few small steps if they help.",
          ["title": text("The goal in a few words, such as “Run a 10k”.", ["maxLength": 200]),
-          "when": text("A quarter such as 2027-Q1, or a year such as 2027. Without one it is this quarter."),
+          "when": text("This quarter, one of the next three, this year or next year, written like 2027-Q1 or 2027. Without one it is this quarter."),
           "steps": ["type": "array", "maxItems": 20, "items": taskSchema] as [String: Any]], required: ["title"]),
     tool("see_list", "See the list",
          "Read the person’s open tasks and goals. It only works if they switched this on in Braino.", [:], required: [], reads: true),
@@ -63,9 +63,11 @@ func readTask(_ value: Any) throws -> [String: Any] {
     if let note = body["note"] as? String, !note.isEmpty { item["notes"] = String(note.prefix(2000)) }
     return item
 }
-func currentPeriods() -> (quarter: String, year: String) {
+/// The periods Braino has room for: this quarter and the next three, this year and the next.
+func periods() -> [String] {
     let parts = Calendar(identifier: .gregorian).dateComponents([.year, .month], from: Date())
-    return ("\(parts.year!)-Q\((parts.month! - 1) / 3 + 1)", "\(parts.year!)")
+    let year = parts.year!, first = year * 4 + (parts.month! - 1) / 3
+    return (first..<first + 4).map { "\($0 / 4)-Q\($0 % 4 + 1)" } + ["\(year)", "\(year + 1)"]
 }
 
 func call(_ name: String, _ input: [String: Any]) throws -> String {
@@ -78,9 +80,8 @@ func call(_ name: String, _ input: [String: Any]) throws -> String {
         return items.count == 1 ? "Added “\(items[0]["title"]!)” to Braino." : "Added \(items.count) tasks to Braino."
     case "add_goal":
         guard let title = line(input["title"], 200) else { throw Refusal(message: "A goal needs a title.") }
-        let now = currentPeriods(), when = line(input["when"], 7) ?? now.quarter
-        guard when.range(of: "^[0-9]{4}(-Q[1-4])?$", options: .regularExpression) != nil else { throw Refusal(message: "Use a quarter such as \(now.quarter), or a year such as \(now.year).") }
-        guard when >= (when.count == 4 ? now.year : now.quarter) else { throw Refusal(message: "\(when) is already over. This quarter is \(now.quarter).") }
+        let open = periods(), when = line(input["when"], 20) ?? open[0]
+        guard open.contains(when) else { throw Refusal(message: "Braino plans \(open.joined(separator: ", ")). “\(when)” is not one of these.") }
         let steps = try (input["steps"] as? [Any] ?? []).prefix(20).map(readTask)
         try Inbox().leave([["title": title, "goal": true, "when": when, "steps": steps]], from: client)
         return "Added the goal “\(title)” for \(when) to Braino" + (steps.isEmpty ? "." : ", with \(steps.count) step\(steps.count == 1 ? "" : "s").")
@@ -98,7 +99,7 @@ func seeList() throws -> String {
     let names = Dictionary(goals.compactMap { g in (g["id"] as? String).map { ($0, g["title"] as? String ?? "") } }, uniquingKeysWith: { first, _ in first })
     let tasks: [[String: Any]] = store.tasks.filter { !$0.completed }.map { task in
         var row: [String: Any] = ["title": task.title]
-        row["day"] = task.scheduled.map(DesktopBridge.day); row["due"] = task.dueDate.map(DesktopBridge.day)
+        row["day"] = task.day; row["due"] = task.due
         row["category"] = task.bucket; row["goal"] = task.goal.flatMap { names[$0] }
         if !task.notes.isEmpty { row["note"] = task.notes }
         return row

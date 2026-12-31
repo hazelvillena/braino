@@ -34,6 +34,13 @@ check(reopened[0].goal == "g" && reopened[0].plan == "someday" && reopened[0].so
 check(reopened[0].scheduled == nil && reopened[0].dueDate.map(DesktopBridge.day) == "2031-02-03" && reopened[0].completedAt != nil, "dates are kept")
 do { _ = try DesktopBridge.tasks([rows[0], rows[0]], existing: []); check(false, "two tasks can’t share an id") } catch DesktopBridge.Failure.invalidTask {}
 
+// Someone travels: the saved moment is now the evening before, but the day stays the day.
+var moved = try JSONSerialization.jsonObject(with: Data(contentsOf: folder.appendingPathComponent("tasks.json"))) as! [[String: Any]]
+moved[0]["dueDate"] = (moved[0]["dueDate"] as! Double) - 3600
+try JSONSerialization.data(withJSONObject: moved).write(to: folder.appendingPathComponent("tasks.json"))
+let abroad = (DesktopBridge.state(TaskStore(folder: folder))["tasks"] as! [[String: Any]])[0]
+check(abroad["dueDate"] as? String == "2031-02-03", "days survive a change of time zone")
+
 // Goals, setup and categories.
 try store.save("goals", [["id": "g", "title": "Run a 10k", "when": "2031-Q1", "open": true]])
 try store.save("setup", ["remind": "Monthly", "seen": true])

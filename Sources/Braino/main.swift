@@ -156,7 +156,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         controller.apply = { [weak self] in self?.changeShortcut(to: $0) ?? false }
         return controller
     }()
-    var loaded = false
     var ready = false
     func applicationDidFinishLaunching(_ notification: Notification) {
         installMenus()
@@ -307,13 +306,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         do {
             switch type {
             case "save":
-                guard loaded, let rows = body["tasks"] as? [[String: Any]] else { return }
+                guard ready, let rows = body["tasks"] as? [[String: Any]] else { return }
                 try store.save(tasks: DesktopBridge.tasks(rows, existing: store.tasks))
             case "categories":
-                guard loaded, let categories = body["categories"] as? [String] else { return }
+                guard ready, let categories = body["categories"] as? [String] else { return }
                 try store.save(categories: categories)
             case "store":
-                guard loaded, let name = body["name"] as? String, let value = body["value"] else { return }
+                guard ready, let name = body["name"] as? String, let value = body["value"] else { return }
                 try store.save(name, value)
             case "ready":
                 ready = true; focusCapture()
@@ -371,9 +370,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
                 tell("brainoArrive", delivery.items, delivery.who)
             }
         }
-    }
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        loaded = true
     }
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = navigationAction.request.url else { decisionHandler(.cancel); return }

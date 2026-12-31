@@ -238,6 +238,63 @@ describe('Braino', { concurrency: 4 }, () => {
     assert.equal(await page.locator('.editing').count(), 1, 'the next click works as usual');
   });
 
+  test('Words being typed are kept when something is ticked or deleted', async (t) => {
+    for (const [act, undos] of [
+      ['[data-k="cinvoice"]', 0],
+      ['[data-k="cdentist"]', 0],
+      ['[aria-label^="Delete Send the invoice"]', 1],
+    ]) {
+      const page = await open(t, sample(), { motion: 'no-preference' });
+      await page.click('[data-k="tinvoice"]');
+      await page.keyboard.type(' to Bob');
+      await page.click(act);
+      await rest(page);
+      if (undos) await undo(page);
+      assert.equal((await savedTask(page, 'invoice')).title, 'Send the invoice to Bob', act);
+    }
+  });
+  test('Undoing new words also changes the field that is open', async (t) => {
+    const page = await open(t);
+    await page.click('[data-k="tinvoice"]');
+    await page.keyboard.type(' X');
+    await press(page, 'Enter');
+    await page.click('[data-k="tinvoice"]');
+    await undo(page);
+    assert.equal(await page.inputValue('[data-k="edit"]'), 'Send the invoice');
+    await page.click('header strong');
+    await rest(page);
+    assert.equal((await savedTask(page, 'invoice')).title, 'Send the invoice');
+  });
+  test('Side by side, a row moves within its own list', async (t) => {
+    const data = sample();
+    data.tasks.push(...['x', 'y', 'z'].map((id) => task(id, 'Task ' + id, { date: friday })));
+    const page = await open(t, data, { w: 800 });
+    await page.focus('[data-k="cy"]');
+    await press(page, 'Alt+ArrowDown');
+    assert.deepEqual(await rows(page, 'week'), ['x', 'z', 'y']);
+    await press(page, 'ArrowUp');
+    assert.equal(await focus(page), 'cz');
+    const from = await page.locator('[data-row="x"]').boundingBox();
+    await page.mouse.move(from.x + 120, from.y + 20);
+    await page.mouse.down();
+    for (let y = 0; y <= 50; y += 10) await page.mouse.move(from.x + 120, from.y + 20 + y);
+    await page.mouse.up();
+    await rest(page);
+    assert.deepEqual(await rows(page, 'week'), ['z', 'x', 'y']);
+    assert.deepEqual(await rows(page), ['invoice', 'dentist', 'post']);
+  });
+  test('Deleting two quickly and undoing both keeps the order', async (t) => {
+    const page = await open(t, sample(), { motion: 'no-preference' });
+    await page.focus('[data-k="cinvoice"]');
+    await page.keyboard.press('Delete');
+    await page.focus('[data-k="cdentist"]');
+    await page.keyboard.press('Delete');
+    await rest(page);
+    await press(page, 'Control+z');
+    await press(page, 'Control+z');
+    assert.deepEqual(await rows(page), ['invoice', 'dentist', 'post']);
+  });
+
   // ---------- the keyboard
   test('Arrows, Space, Return, Delete and Option move through the list', async (t) => {
     const page = await open(t);
@@ -427,6 +484,39 @@ describe('Braino', { concurrency: 4 }, () => {
     await undo(page);
     assert.equal(await page.locator('.asking').count(), 1);
   });
+  test('A step brought back from a finished goal gets a place of its own', async (t) => {
+    const data = sample();
+    data.goals[0].won = true;
+    data.tasks[3].completed = true;
+    data.setup.views = allTabs;
+    const page = await open(t, data);
+    await go(page, 'done');
+    await page.click('[data-k="cfriends"]');
+    await rest(page);
+    await go(page, 'someday');
+    assert.deepEqual(await rows(page, 'someday'), ['friends', 'bread']);
+  });
+  test('The year moves on at midnight, and next year has a tab once it has a goal', async (t) => {
+    const data = sample();
+    data.goals = [goal('book', 'Write a book', { when: '2027' })];
+    const page = await open(t, data, { now: '2026-12-31T23:59:00' });
+    await go(page, 'goals');
+    await page.click('[data-k="span-2027"]');
+    assert.deepEqual(await rows(page, 'goals'), ['book']);
+    await page.click('[data-k="span-2026"]');
+    await rest(page, 95000);
+    assert.equal(await page.textContent('.span.on'), 'Year');
+    await add(page, 'Learn Spanish', 'goals');
+    assert.equal((await saved(page, 'goals')).value.at(-1).when, '2027');
+    assert.equal(await page.locator('.asking').count(), 0);
+  });
+  test('The shortcut always finds somewhere to type', async (t) => {
+    const page = await open(t, sample(), { now: '2026-09-30' });
+    await go(page, 'goals');
+    await page.evaluate(() => brainoFocusCapture());
+    await rest(page);
+    assert.equal(await focus(page), 'new-today');
+  });
   test('A goal left behind waits in the current quarter', async (t) => {
     const page = await open(t, sample(), { now: '2026-11-04' });
     await go(page, 'goals');
@@ -558,6 +648,18 @@ describe('Braino', { concurrency: 4 }, () => {
     assert.equal(await page.locator('[data-k="tab-week"]').count(), 0);
     await add(page, 'Call Mum tomorrow');
     assert.equal(await page.locator('[data-k="tab-week"]').count(), 1);
+  });
+  test('A category can have any name', async (t) => {
+    const data = sample();
+    data.categories = ['6" pipes'];
+    data.setup.views.push({ id: '#6" pipes', on: true });
+    const page = await open(t, data);
+    await page.click('[role=tab] >> nth=-1');
+    await page.evaluate(() => brainoFocusCapture());
+    await rest(page);
+    await page.keyboard.type('Order two');
+    await press(page, 'Enter');
+    assert.equal((await saved(page)).tasks.at(-1).bucket, '6" pipes');
   });
   test('A category can be a tab, be renamed, and be deleted without losing tasks', async (t) => {
     const page = await open(t);

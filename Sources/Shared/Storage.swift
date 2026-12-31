@@ -16,6 +16,10 @@ struct TaskItem: Codable, Identifiable {
     var goal: String? = nil
     var plan: String? = nil
     var source: String? = nil
+    /// The planned and due days as `yyyy-MM-dd`. A moment in time would turn into the day before
+    /// when someone travels west. The two dates above are still written for earlier versions.
+    var day: String? = nil
+    var due: String? = nil
 }
 
 enum BrainoFiles {
@@ -55,6 +59,10 @@ final class TaskStore {
         for index in tasks.indices where tasks[index].today {
             if tasks[index].scheduled == nil { tasks[index].scheduled = Calendar.current.startOfDay(for: Date()) }
             tasks[index].today = false
+        }
+        for index in tasks.indices {
+            if tasks[index].day == nil { tasks[index].day = tasks[index].scheduled.map(DesktopBridge.day) }
+            if tasks[index].due == nil { tasks[index].due = tasks[index].dueDate.map(DesktopBridge.day) }
         }
     }
     private func file(_ name: String) -> URL { folder.appendingPathComponent(name + ".json") }
@@ -103,7 +111,7 @@ enum DesktopBridge {
         let iso = ISO8601DateFormatter()
         let rows: [[String: Any]] = store.tasks.map { task in
             ["id": task.id.uuidString, "title": task.title, "notes": task.notes,
-             "date": optional(task.scheduled.map(day)), "dueDate": optional(task.dueDate.map(day)),
+             "date": optional(task.day), "dueDate": optional(task.due),
              "bucket": task.bucket ?? "", "completed": task.completed,
              "completedAt": optional(task.completedAt.map(iso.string(from:))),
              "goal": optional(task.goal), "plan": optional(task.plan), "source": optional(task.source)]
@@ -120,6 +128,7 @@ enum DesktopBridge {
             var task = known[id] ?? TaskItem(id: id, title: title)
             task.title = title; task.notes = notes; task.today = false
             task.scheduled = date(row["date"]); task.dueDate = date(row["dueDate"])
+            task.day = task.scheduled.map(day); task.due = task.dueDate.map(day)
             task.bucket = text(row["bucket"])
             task.goal = text(row["goal"]); task.plan = text(row["plan"]); task.source = text(row["source"])
             task.completed = row["completed"] as? Bool == true; task.completedAt = timestamp(row["completedAt"])

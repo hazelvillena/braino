@@ -59,7 +59,7 @@ expect "buttons in the title bar work, and so does the panel under them" 'any(v[
 click -67 19
 before=$(frame)
 IFS=, read -r x y w h <<< "$before"
-osascript -l JavaScript tests/mouse.js $((x + 230)) $((y + 19)) $((x + 330)) $((y + 79)); sleep 1
+osascript -l JavaScript tests/mouse.js $((x + 300)) $((y + 19)) $((x + 400)) $((y + 79)); sleep 1
 print "window: $before, then $(frame)"
 [[ "$(frame)" != "$before" ]] && print "ok: the header moves the window" || fail "the header moves the window"
 snap 09-moved

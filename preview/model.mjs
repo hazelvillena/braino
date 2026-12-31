@@ -206,10 +206,11 @@ export function parseList(text, asGoals = false) {
   const clean = (line) =>
     line
       .replace(/^\s*#+\s*/, '')
-      .replace(/^\s*(?:>\s*)?(?:[-•+]|\*(?!\*)|\d+[.)])?\s*(?:\[[ x]?\]\s*)?/i, '')
+      .replace(/^\s*(?:>\s*)?(?:[-•+]|\*(?!\*)|\d+[.)](?=\s))?\s*(?:\[[ x]?\]\s*)?/i, '')
       .replace(/\*\*|__|`/g, '')
       .replace(/^\*|\*$/g, '')
       .trim();
+  const bulleted = (line) => /^\s*([-*•+]|\d+[.)])\s/.test(line);
   const named = lines.some((line) => /^goal:/i.test(clean(line)));
   const items = [];
   let current = null,
@@ -229,8 +230,9 @@ export function parseList(text, asGoals = false) {
       return;
     }
     const label = /:$/.test(words) || /^\s*(\*\*|__).+(\*\*|__):?\s*$/.test(line);
-    // Assistants often end with “Want me to add dates?”
-    const question = index === lines.length - 1 && /\?$/.test(words) && !/^\s*([-*•+]|\d+[.)])\s/.test(line);
+    // Assistants often end with “Want me to add dates?”. In a plain list it is just the last task.
+    const question =
+      index === lines.length - 1 && /\?$/.test(words) && !bulleted(line) && (named || lines.some(bulleted));
     if (!words || label || question) return;
     if (!named && asGoals) items.push({ title: words, goal: true, steps: [] });
     else if (current) current.steps.push(words);

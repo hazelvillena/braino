@@ -220,7 +220,7 @@ function row(app, task, id) {
   const s = app.state,
     leaving = s.leaving[task.id],
     editing = s.edit?.id === task.id && !s.edit.goal,
-    dragged = s.drag?.id === task.id,
+    dragged = s.drag?.id === task.id && s.drag.view === id,
     done = task.completed,
     goal = !done && app.isOn('goals') && task.goal && app.goal(task.goal),
     // An open task shows its due date and category below, so only its day stays up here.
@@ -237,7 +237,7 @@ function row(app, task, id) {
         '--height': leaving && px(leaving.height),
         transform: dragged && `translateY(${s.drag.dy}px) scale(1.02)`,
       },
-      onpointerdown: (e) => app.lift(task.id, e),
+      onpointerdown: (e) => app.lift(task.id, e, id),
     },
     s.fresh[task.id] && h('span', { key: 'spark', class: 'spark', 'aria-hidden': 'true' }),
     h(
@@ -654,6 +654,8 @@ function welcome(app) {
 // ---------- goals
 const spansFrom = (now) => [0, 1, 2, 3].map((by) => shiftPeriod(quarterOf(now), by));
 function goalPrompt(s) {
+  if (isYear(s.span) && s.span !== yearOf())
+    return { placeholder: 'add a goal for ' + s.span, label: 'New goal for ' + s.span };
   if (isYear(s.span)) return { placeholder: 'add a goal for the year', label: 'New goal for this year' };
   if (s.span !== quarterOf()) {
     const months = quarterMonths(s.span);
@@ -681,18 +683,24 @@ function goalList(app) {
     asking = mine.filter((g) => isOver(g) && !s.kept.includes(g.id)),
     current = quarterOf(),
     low = s.height < 420;
-  const titleOf = (when) => (when === current ? 'This quarter' : isYear(when) ? 'Year' : quarterName(when));
-  const longTitle = (when) =>
-    when === current
-      ? 'This quarter'
-      : isYear(when)
-        ? 'This year'
-        : `${quarterName(when)}, ${quarterMonths(when)}`;
-  const spans = [...spansFrom(), yearOf()];
-  // The year shows every quarter at a glance. Past ones only appear if something was planned.
-  const thisYear = [1, 2, 3, 4].map((n) => `${yearOf()}-Q${n}`);
-  const quarters = [...new Set([...thisYear, ...spans.filter((when) => !isYear(when))])].filter(
-    (when) => goalsFor(s, when).length || (when >= current && when.startsWith(yearOf())),
+  const titleOf = (when) => {
+    if (when === current) return 'This quarter';
+    if (!isYear(when)) return quarterName(when);
+    return when === yearOf() ? 'Year' : when;
+  };
+  const longTitle = (when) => {
+    if (isYear(when) && when === yearOf()) return 'This year';
+    return isYear(when) || when === current ? titleOf(when) : `${quarterName(when)}, ${quarterMonths(when)}`;
+  };
+  // Next year only appears once something is planned for it.
+  const nextYear = shiftPeriod(yearOf(), 1),
+    spans = [...spansFrom(), yearOf(), ...(s.goals.some((g) => g.when === nextYear) ? [nextYear] : [])];
+  // A year shows its quarters at a glance. Past ones only appear if something was planned.
+  const itsYear = s.span.slice(0, 4),
+    itsQuarters = [1, 2, 3, 4].map((n) => `${itsYear}-Q${n}`),
+    ahead = itsYear === yearOf() ? spans.filter((when) => !isYear(when)) : [];
+  const quarters = [...new Set([...itsQuarters, ...ahead])].filter(
+    (when) => goalsFor(s, when).length || (when >= current && when.startsWith(itsYear)),
   );
   const over = asking.length && asking.every((g) => g.when < (year ? yearOf() : current));
   const ending = year ? (over ? 'Last year' : 'This year') : over ? 'Last quarter' : 'This quarter';

@@ -56,9 +56,10 @@ with tempfile.TemporaryDirectory() as place:
     assert deliveries(data)[0] == {'who': 'Claude', 'items': [
         {'title': 'Buy shoes', 'date': '2031-02-03', 'dueDate': '2031-02-04', 'bucket': 'Sport', 'notes': 'Size 9\nor 10', 'of': 'Run a 10k'},
         {'title': 'Stretch', 'plan': 'someday', 'of': 'Run a 10k'}]}
-    talk(data, hello(), call('add_goal', title='Learn Spanish', when='2090-Q1', steps=[{'title': 'Find a class'}]))
+    talk(data, hello(), call('add_goal', title='Learn Spanish', when=str(time.localtime().tm_year + 1), steps=[{'title': 'Find a class'}]))
     assert deliveries(data)[1]['items'] == [
-        {'title': 'Learn Spanish', 'goal': True, 'when': '2090-Q1', 'steps': [{'title': 'Find a class'}]}]
+        {'title': 'Learn Spanish', 'goal': True, 'when': str(time.localtime().tm_year + 1), 'steps': [{'title': 'Find a class'}]}]
+    year = time.localtime().tm_year
     quarter = f'{time.localtime().tm_year}-Q{(time.localtime().tm_mon - 1) // 3 + 1}'
     talk(data, hello(), call('add_goal', title='Rest'))
     assert deliveries(data)[2]['items'][0]['when'] == quarter
@@ -66,7 +67,7 @@ with tempfile.TemporaryDirectory() as place:
     # What it refuses, without leaving anything behind.
     for bad in [call('add_tasks', tasks=[]), call('add_tasks', tasks=[{'title': ' '}]), call('add_tasks', tasks=[{'title': 'x', 'day': 'soon'}]),
                 call('add_tasks', tasks=[{'title': 'x', 'day': '2031-02-31'}]), call('add_tasks', tasks=[{'title': 'x'}] * 51),
-                call('add_goal', title='x', when='2001-Q1'), call('add_goal', title='x', when='spring'), call('delete_tasks')]:
+                call('add_goal', title='x', when='2001-Q1'), call('add_goal', title='x', when=f'{year + 2}-Q1'), call('add_goal', title='x', when='spring'), call('delete_tasks')]:
         assert talk(data, hello(), bad)[1]['result']['isError'], bad
     assert len(deliveries(data)) == 3
 

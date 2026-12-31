@@ -108,6 +108,10 @@ test('A pasted list becomes tasks and goals, without its Markdown or small talk'
   assert.deepEqual(m.parseList('- Buy milk\n- Where is my passport?').at(-1), {
     title: 'Where is my passport?',
   });
+  assert.deepEqual(
+    m.parseList('9.30 Dentist\n3.5 mm cable\nAsk Anna about Friday?').map((x) => x.title),
+    ['9.30 Dentist', '3.5 mm cable', 'Ask Anna about Friday?'],
+  );
   assert.deepEqual(m.parseList('Goal: Run a 10k\nFirst steps:\n- Buy shoes\n# Errands\n- Post the parcel'), [
     { title: 'Run a 10k', goal: true, steps: ['Buy shoes'] },
     { title: 'Post the parcel' },

@@ -26,6 +26,7 @@ import {
   restoreOrder,
   soonestFirst,
   tasksIn,
+  yearOf,
 } from './model.mjs';
 import { draw } from './view.mjs';
 
@@ -131,6 +132,10 @@ export class Braino {
   find(selector) {
     return this.el?.querySelector(selector);
   }
+  /** The control with this `data-k`. A category in it can hold any character. */
+  byKey(key) {
+    return this.find(`[data-k="${CSS.escape(key)}"]`);
+  }
   finds(selector) {
     return this.el ? [...this.el.querySelectorAll(selector)] : [];
   }
@@ -184,7 +189,7 @@ export class Braino {
     this.want = null;
     this.still = false;
     if (want) {
-      const target = this.find(`[data-k="${want}"]`) || this.find(`[data-k="new-${this.state.view}"]`);
+      const target = this.byKey(want) || this.byKey('new-' + this.state.view);
       if (!target) return;
       target.focus({ preventScroll: true });
       if (want === 'edit') target.setSelectionRange(target.value.length, target.value.length);
@@ -197,7 +202,7 @@ export class Braino {
       const { edit, view } = this.state;
       if (document.activeElement && document.activeElement !== document.body) return;
       const key = edit ? (edit.goal ? 'step-' + edit.id : 'edit') : 'new-' + view;
-      (this.find(`[data-k="${key}"]`) || this.find(`[data-k="tab-${view}"]`))?.focus({
+      (this.byKey(key) || this.byKey('tab-' + view))?.focus({
         preventScroll: true,
       });
     }
@@ -326,7 +331,7 @@ export class Braino {
   }
   /** Leave a copy behind that flies to the tab a task went to. */
   fly(node, tabId, title) {
-    const tab = this.find(`[data-k="tab-${tabId}"]`);
+    const tab = this.byKey('tab-' + tabId);
     if (!node || !tab || this.calm()) return [];
     const a = this.box(node),
       b = this.box(tab);
@@ -551,7 +556,7 @@ export class Braino {
     });
     const place = placeOf(task),
       stays = view.startsWith('#') ? '#' + bucket === view : place === view;
-    const form = this.find(`[data-k="new-${view}"]`)?.closest('form');
+    const form = this.byKey('new-' + view)?.closest('form');
     this.set({ tasks: [...this.state.tasks, task] });
     this.type(view, '');
     this.nod();
@@ -589,7 +594,7 @@ export class Braino {
     this.show('goals');
     this.set({
       goals: [...this.state.goals, goal],
-      ghosts: this.fly(this.find(`[data-k="new-${view}"]`).closest('form'), 'goals', title),
+      ghosts: this.fly(this.byKey('new-' + view).closest('form'), 'goals', title),
     });
     this.type(view, '');
     this.nod();
@@ -790,6 +795,7 @@ export class Braino {
     if (!task || leaving[id]) return;
     if (task.completed) return this.reopen(id);
     if (leaving[task.goal]) return;
+    this.commit();
     this.sealStep();
     const goal = task.goal && this.goal(task.goal) ? task.goal : null;
     const { edit } = this.state;
@@ -819,11 +825,15 @@ export class Braino {
     });
   }
   reopen(id) {
-    const { completedAt } = this.task(id);
-    this.leave(id, 'away', 210, () => this.changeTask(id, { completed: false, completedAt: null }));
+    const { completedAt, plan, date, goal } = this.task(id);
+    // A finished goal no longer shows its steps, so this one needs a place of its own.
+    const place = !date && this.goal(goal)?.won ? 'someday' : plan;
+    this.leave(id, 'away', 210, () =>
+      this.changeTask(id, { completed: false, completedAt: null, plan: place }),
+    );
     this.did('Back on your list.', () => {
       this.stay(id);
-      this.changeTask(id, { completed: true, completedAt });
+      this.changeTask(id, { completed: true, completedAt, plan });
     });
   }
   /** What comes back is there at once, instead of unfolding while the rest is already in place. */
@@ -858,26 +868,26 @@ export class Braino {
       this.changeTask(id, was);
     });
   }
-  putBack(task, index) {
-    const tasks = this.state.tasks.filter((t) => t.id !== task.id);
-    tasks.splice(Math.min(index, tasks.length), 0, task);
+  putBack(task, order) {
+    const others = this.state.tasks.filter((t) => t.id !== task.id);
     this.stay(task.id);
-    this.set({ tasks });
+    this.set({ tasks: restoreOrder([...others, task], order) });
   }
   remove(id) {
-    const task = this.task(id);
-    if (!task || this.state.leaving[id]) return;
-    const index = this.state.tasks.indexOf(task);
+    if (!this.task(id) || this.state.leaving[id]) return;
+    this.commit();
+    const task = this.task(id),
+      order = this.state.tasks.map((t) => t.id);
     this.leave(id, 'away', 210, () => this.set({ tasks: this.state.tasks.filter((t) => t.id !== id) }));
     this.set({ edit: null, cal: null });
     this.did('Deleted.', () => {
       this.want = 't' + id;
-      this.putBack(task, index);
+      this.putBack(task, order);
     });
   }
   /** Swap a task with its neighbour in the list on screen. Returns whether it moved. */
-  reorder(id, by) {
-    const { tasks, view } = this.state,
+  reorder(id, by, view) {
+    const { tasks } = this.state,
       list = tasksIn(tasks, view),
       task = this.task(id),
       other = list[list.indexOf(task) + by];
@@ -887,16 +897,16 @@ export class Braino {
     this.set({ tasks: moveTask(tasks, id, other.id, by > 0) });
     return true;
   }
-  reorderKey(id, by) {
+  reorderKey(id, by, view) {
     const order = this.state.tasks.map((t) => t.id),
       circle = document.activeElement.classList.contains('circle');
-    if (!this.reorder(id, by)) return;
+    if (!this.reorder(id, by, view)) return;
     this.want = (circle ? 'c' : 't') + id;
     this.did('Moved.', () => this.set({ tasks: restoreOrder(this.state.tasks, order) }));
   }
   /** Drag a row to a new place. A press that hardly moves is still a click. */
-  lift(id, event) {
-    const { edit, leaving, view } = this.state;
+  lift(id, event, view) {
+    const { edit, leaving } = this.state;
     if (event.button || event.pointerType !== 'mouse' || edit?.id === id || leaving[id] || view === 'done')
       return;
     if (event.target.closest('.circle')) return;
@@ -908,7 +918,7 @@ export class Braino {
         let dy = e.clientY - from;
         if (!lifted && Math.abs(dy) < 6) return;
         lifted = true;
-        const row = this.find(`[data-row="${id}"]`);
+        const row = this.find(`[data-rows="${CSS.escape(view)}"] > [data-row="${id}"]`);
         if (!row) return;
         const list = row.closest('[data-list]'),
           edge = list.getBoundingClientRect(),
@@ -921,13 +931,13 @@ export class Braino {
         for (const by of [1, -1]) {
           const beside = by > 0 ? row.nextElementSibling : row.previousElementSibling;
           const size = beside?.dataset.row && beside.offsetHeight + 8;
-          if (size && dy * by > size / 2 + 4 && this.reorder(id, by)) {
+          if (size && dy * by > size / 2 + 4 && this.reorder(id, by, view)) {
             from += size * by;
             dy -= size * by;
             break;
           }
         }
-        this.set({ drag: { id, dy } });
+        this.set({ drag: { id, dy, view } });
       },
       () => {
         if (!lifted) return;
@@ -981,6 +991,10 @@ export class Braino {
     this.did('Changed.', () => {
       this.want = 't' + edit.id;
       change(was);
+      if (this.state.edit?.id === edit.id) {
+        this.want = null;
+        this.set({ edit: { ...this.state.edit, draft: was.title } });
+      }
       return 'Words put back.';
     });
   }
@@ -998,7 +1012,7 @@ export class Braino {
     this.want = focus + id;
     this.still = true;
     setTimeout(() => {
-      const target = this.find(`[data-k="${focus}${id}"]`);
+      const target = this.byKey(focus + id);
       if (target) this.reveal(target);
     }, 200);
     this.changeGoal(id, { open: false });
@@ -1087,8 +1101,8 @@ export class Braino {
   }
   removeStep(task) {
     this.sealStep();
-    const index = this.state.tasks.findIndex((t) => t.id === task.id),
-      kept = this.state.tasks[index],
+    const order = this.state.tasks.map((t) => t.id),
+      kept = this.task(task.id),
       open = this.state.step === task.id;
     this.want = 'step-' + task.goal;
     const height = this.find(`[data-step="${task.id}"]`)?.offsetHeight ?? 37;
@@ -1103,7 +1117,7 @@ export class Braino {
     this.did('Step deleted.', () => {
       this.skipFold();
       this.seek = task.goal;
-      this.putBack(kept, index);
+      this.putBack(kept, order);
     });
   }
 
@@ -1500,8 +1514,8 @@ export class Braino {
   /** Lists work like other Mac task apps: arrows move, Space completes, Return edits, Delete removes. */
   listKeys(event) {
     const { key, target } = event,
-      { view } = this.state;
-    const stops = this.finds(`[data-list="${view}"] [data-row]:not([inert])`).map(
+      view = target.closest('[data-list]')?.dataset.list || this.state.view;
+    const stops = this.finds(`[data-list="${CSS.escape(view)}"] [data-row]:not([inert])`).map(
       (row) => row.querySelector(view === 'goals' ? '.title' : '.circle') || row.querySelector('button'),
     );
     if (target.dataset.k === 'new-' + view) {
@@ -1519,8 +1533,8 @@ export class Braino {
     if (key === 'ArrowUp' || key === 'ArrowDown') {
       event.preventDefault();
       const by = key === 'ArrowUp' ? -1 : 1;
-      if (event.altKey) return this.task(id) && this.reorderKey(id, by);
-      const next = stops[at + by] || (by > 0 && this.find(`[data-k="new-${view}"]`));
+      if (event.altKey) return this.task(id) && this.reorderKey(id, by, view);
+      const next = stops[at + by] || (by > 0 && this.byKey('new-' + view));
       if (!next) return;
       next.focus({ preventScroll: true });
       this.reveal(next);
@@ -1538,8 +1552,9 @@ export class Braino {
   refreshDay() {
     const { day, edit, drag, span } = this.state;
     if (day === dayKey() || edit || drag) return;
-    const quarter = quarterOf(new Date(day + 'T12:00:00'));
-    this.set({ day: dayKey(), kept: [], span: span === quarter ? quarterOf() : span });
+    const before = new Date(day + 'T12:00:00');
+    const moved = span === quarterOf(before) ? quarterOf() : span === yearOf(before) ? yearOf() : span;
+    this.set({ day: dayKey(), kept: [], span: moved });
     this.set({ nudge: this.nextNudge() });
   }
   isEditing() {
@@ -1554,7 +1569,9 @@ export class Braino {
       this.commit();
       this.set({ edit: null });
     }
-    if (this.state.view === 'done') this.set({ view: 'today' });
+    // Done has no add box, and neither do goals that wait for an answer.
+    this.render();
+    if (!this.byKey('new-' + this.state.view)) this.set({ view: 'today' });
     this.want = 'new-' + this.state.view;
     this.set({});
   }
