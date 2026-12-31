@@ -14,28 +14,49 @@ You already have places to keep tasks. Braino focuses on making capture easy to 
 
 ## Using Braino
 
-- **One shortcut:** Control–Space brings Braino forward and focuses the task field. Press it again, or press Esc, to hide it. Click the shortcut at the bottom of the window to change it.
+- **One shortcut:** Control–Space brings Braino forward, ready to type. Press it again, or Esc, to hide it.
 - **Quick capture:** Type in “add something” and press Return. Everything else is optional.
-- **Or say it all at once:** End with a day and add a #category: `Call Sam tomorrow #work`, `Report friday` or `Pay rent due jan 5`. A preview shows what Braino understood; choose **Keep as text** if you meant the words literally.
-- **Just enough structure:** Today shows tasks planned for today or earlier. This week groups tasks into collapsible day cards, opening at Today. Someday holds tasks without a planned day. Anything planned after Sunday waits under Later in This week.
-- **Change your mind:** Open the three-dot menu and tap Today, Tomorrow, Next week or Someday, or pick any other day.
-- **Your preferred order:** Hover over a task and drag its grip. A yellow insertion gap shows where it will land, and surrounding tasks slide aside. In This week, you can also drag a task to another day.
-- **Easy editing:** Click a title or expand a note to edit it inline. In the three-dot menu, tap Note, Due date or Category to open just that one. Changes save as you make them.
-- **Done, then out of the way:** Check a task off to move it into Completed. This section stays hidden until you have completed something and defaults to the past week.
-- **Tidy categories:** Choose **Edit categories…** in the category menu to rename or delete one. Its tasks are always kept.
-- **There when you start your Mac:** Turn on **Open Braino at login** in Settings (Cmd+,).
-- **A little room for mistakes:** The on-screen Undo button restores your latest completion, deletion, move or category change. Hover over a task to reveal Delete.
-- **Work from the keyboard:** Arrows move through tasks, Space completes, Return edits, Delete removes and Command–Z undoes.
-- **Light or dark:** Braino follows your Mac’s appearance.
-- **Stay within reach:** Use the pin to keep Braino above other windows. Closing its window leaves the app running in the menu bar; use Quit Braino to exit.
+- **Or say it all at once:** `Call Sam tomorrow #work`, `Report friday` or `Pay rent due jan 5`. Small chips show what Braino understood. Click one to keep it as plain words.
+- **Three simple places:** Today, This week and Someday. A task moves to Today by itself when its day comes or when it falls due.
+- **Click to change anything:** Click a task to edit its words, add a note, or move it to another day.
+- **Your order:** Drag a task up or down.
+- **A little room for mistakes:** Undo is at the top after every change, and Command–Z goes back further.
+- **Paste a list:** Several lines become several tasks.
 
-A due date is separate from a task’s planned day. Adding one does not change the plan, but the task also appears in Today once it is due, marked Overdue if the date has passed. In Today, capture adds to today. In the weekly view, add directly under a day to plan it there. Someday capture stays undated.
+### Goals
 
-Press **Cmd+1, 2 or 3** for Today, This week and Someday. For keyboard reordering, focus a task’s grip and press **Option–↑ / ↓** within its current list or day. Control–Space can clash with macOS input switching or autocomplete in code editors. If it does, pick another shortcut in Settings, or use **Show Braino** in the menu bar.
+Type `Goal: Run a 10k` anywhere, or switch on **Goals** with the sliders button. A goal belongs to a quarter or a year and has small steps. Steps have no day until you give them one, and then they show up in Today or This week with the goal’s icon. On Mondays, Braino picks one goal that has nothing lined up and asks for one small step. The bell changes that to monthly or never. When a quarter ends, each goal gets one easy answer: done, next quarter, or let it go.
+
+### Make it yours
+
+The sliders button lets you hide, show and reorder the tabs. **Done** shows what you finished, and any category can have its own tab. Click a category there to rename or delete it. Its tasks are always kept. The pin keeps Braino above other windows, and a wider window shows two lists side by side.
+
+### Ask an assistant
+
+Claude Code, ChatGPT, Cursor and other apps that support local MCP servers can add tasks and goals for you. Open the sliders button, choose **Ask an assistant**, and follow two or three short steps. For Claude Code it is:
+
+```sh
+claude mcp add --scope user braino -- /Applications/Braino.app/Contents/MacOS/braino-mcp
+```
+
+An assistant can only add. It cannot change, finish or delete anything, and it cannot read your list unless you switch on **Let it see my list**. What it reads then goes to that assistant’s provider, like anything else in your chat. To disconnect Claude Code, run `claude mcp remove braino`.
+
+### Keyboard
+
+| Key | What it does |
+| --- | --- |
+| Control–Space | Show or hide Braino. Change it in Settings (Command–comma) |
+| Command–1, 2, 3… | Switch tabs |
+| ↑ ↓ | Move through the list |
+| Space, Return, Delete | Finish, edit, delete |
+| Option–↑ ↓ | Reorder |
+| Command–Z | Undo |
+
+Control–Space can clash with macOS input switching or autocomplete in code editors. If it does, pick another shortcut in Settings, or use **Show Braino** in the menu bar. Closing the window leaves Braino in the menu bar.
 
 ## Install
 
-Requires an **Apple Silicon Mac with macOS 14 or newer**. The current app version is **1.0.0**.
+Requires an **Apple Silicon Mac with macOS 14 or newer**. The current app version is **1.1.0**.
 
 1. Download `Braino.dmg` from the [Releases page](https://github.com/hazelvillena/braino/releases). If nothing is listed yet, [build it from source](#build-from-source).
 2. Quit any older copy of Braino, open the installer and drag Braino into Applications.
@@ -46,18 +67,18 @@ If you would rather not bypass that check, build Braino yourself from the source
 
 ## Your data
 
-Tasks and categories stay on your Mac. There is no cloud sync or analytics, and the installed app works offline.
+Everything stays on your Mac. There is no account, cloud sync or analytics, and the installed app works offline.
 
 Files are saved in `~/Library/Application Support/Braino/`:
 
 | File | Contents |
 | --- | --- |
 | `tasks.json` | Tasks, notes, order, planned days, due dates and completion history |
-| `categories.json` | Named categories |
+| `goals.json` | Goals and their quarters |
+| `categories.json`, `setup.json` | Category names, tabs and reminders |
+| `inbox/` | What an assistant added, until Braino picks it up |
 
 Quit Braino before manually backing up or changing these files. Browser-preview tasks are stored separately in that browser and do not sync with the Mac app.
-
-**Agent integration is planned, but is not implemented yet.**
 
 ## Build from source
 
@@ -91,11 +112,7 @@ Open [localhost:4317](http://localhost:4317). The preview uses the same interfac
 
 ## Development notes
 
-The interface lives in `preview/`. The build bundles it for offline use in WKWebView. AppKit supplies the native window, menu bar, global shortcut, pinning and standard Edit menu, including Cmd+A, Cut, Copy and Paste.
-
-The window starts at its minimum width of 410 points and adjusts its height to fit the content. Long lists scroll inside it.
-
-`./scripts/test.sh` checks task planning and history filters, persistent ordering, move/delete Undo, native storage and migration, categories, the desktop data bridge and bundled-interface parity.
+The interface lives in `preview/` and is the same in the browser and the Mac app. AppKit supplies the window, menu bar item, shortcut and settings. The assistant helper is a separate small program inside the app. [CONTRIBUTING.md](CONTRIBUTING.md) shows where everything is.
 
 The original transparent brain artwork is `Assets/BrainoMark.png`. `scripts/BrandAssets.swift` generates the app, menu-bar and header assets. The README animation is a motion illustration rather than a recording of the app.
 

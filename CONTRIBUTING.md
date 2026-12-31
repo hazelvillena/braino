@@ -11,10 +11,14 @@ Thanks for helping. Braino is small on purpose, so the best contributions make c
 
 | Path | What it does |
 | --- | --- |
-| `preview/model.mjs` | Planning rules: Today, This week, Later, due dates, categories, ordering |
-| `preview/app.mjs`, `index.html`, `styles.css` | The interface, shared by the Mac app and the browser preview |
-| `Sources/Braino.swift` | Mac window, menu bar, shortcut, settings and saving |
-| `scripts/bundle_ui.py` | Copies the interface into the app |
+| `preview/model.mjs` | Planning rules: days, lists, goals, quarters and reading what someone typed |
+| `preview/app.mjs` | What Braino knows and every action |
+| `preview/view.mjs`, `styles.css` | How it looks |
+| `preview/dom.mjs`, `icons.mjs` | A tiny renderer and the icons |
+| `Sources/Braino` | Mac window, menu bar, shortcut and settings |
+| `Sources/Shared` | Saving, and the inbox between the helper and the app |
+| `Sources/Helper` | `braino-mcp`, which lets assistants add things |
+| `scripts/bundle_ui.py` | Turns the interface into one offline page inside the app |
 
 You can work on the interface on any computer with `node preview/server.mjs`. The Mac app needs an Apple Silicon Mac.
 
@@ -24,13 +28,13 @@ You can work on the interface on any computer with `node preview/server.mjs`. Th
 ./scripts/test.sh
 ```
 
-That covers the planning rules, saving and the bundled interface. To run the interface tests too:
+That covers the planning rules, saving, the assistant helper and the bundled interface. To run the interface tests too:
 
 ```sh
 npm install --no-save playwright@1 && npx playwright install chromium
 python3 scripts/bundle_ui.py && node --test tests/ui.test.mjs
 ```
 
-Format interface files with `npx prettier@3 --write preview tests/*.mjs`. There are no runtime packages, and we'd like to keep it that way.
+Format interface files with `npx prettier@3 --write preview tests/*.mjs`. The modules share one scope in the app, so top-level names must differ between files. There are no runtime packages, and we'd like to keep it that way.
 
-GitHub runs all of this on every pull request and attaches a built `Braino.dmg` you can try.
+GitHub runs all of this on every pull request, uses the built app with a real keyboard and mouse (`tests/mac.sh`), and attaches a built `Braino.dmg` you can try.

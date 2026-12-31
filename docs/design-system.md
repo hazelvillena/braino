@@ -1,133 +1,76 @@
 # Braino design system
 
-Current implementation: **1.0.0**. The shared HTML, CSS and JavaScript in `preview/` define the interface in both the browser and the Mac app. Native AppKit code supplies the window, menu bar, global shortcut, text-editing menus and persistence. Earlier separate SwiftUI controls are no longer part of the app.
+Current implementation: **1.1.0**. `preview/` defines the interface for both the browser and the Mac app. AppKit supplies the window, menu bar item, shortcut and settings.
 
-## Product principle
+## Principles
 
-**One shortcut. Start typing.**
+**One shortcut. Start typing.** See [product intent](product.md) for the thinking.
 
-Braino aims to reduce the effort of capturing a small task. People already have tools; the design opportunity is making the way into this one short and predictable. Writing comes before organizing. See [product intent](product.md) for the positioning, scope and claims to use in the portfolio.
+1. **Small first.** Everything must work at 410×340. A larger window gets more room, not more controls.
+2. **White for things, lemon for moments.** Tasks and goals stay white.
+3. **Nothing extra.** No status messages on screen, no labels that repeat what is visible, no nested boxes.
+4. **Direct.** Click the thing to change the thing. Every change can be undone.
+5. **Opt in.** Goals, Done, categories and assistants stay out of sight until someone wants them.
 
-## Visual foundations
+## Colour
 
-| Token | Value | Use |
+Every colour is a token in `styles.css`. Use tokens, never hex values, in new parts. The tests check contrast in light and dark.
+
+| Token | Light / dark | Use |
 | --- | --- | --- |
-| Lemon | `--yellow` `#F5D928` | Selected pill, completion and other focused feedback, the same in both appearances |
-| Carbon | `--ink` `#191A17` / `#F1F0E8` | Text, icons and scratch line |
-| Canvas | `--paper` `#F9F8F2` / `#1C1D1A` | Window background. Keep `Sources/Braino.swift` in step |
-| Surface | `--surface` `#FFFFFF` / `#282A25` | Tasks and weekly day cards |
-| Muted | `--muted` `#62645A` / `#ADAFA2` | Supporting text and placeholders |
-| Tint | `--tint` | Pale lemon behind counts, Today and first-launch cards |
-| Danger | `--danger` | Overdue label and destructive text |
-| Divider | `--line` | Quiet separation |
-| Type | System sans: `-apple-system`, `BlinkMacSystemFont`, `Segoe UI`, sans-serif | Shared browser and desktop stack |
-| Task radius | 14 px | Rounded task surfaces |
-| Spacing | 4, 8, 12, 16, 24 px | Repeated rhythm |
+| `--lemon` | `#F5D928` | The active tab, a finished circle, a win, and the outline of what is open |
+| `--soft` | `#F9EA8E` / `#5B521D` | The chosen time: Today, Tomorrow, a date |
+| `--chosen` | `#191A17` / `#F1F0E8` | Every other choice, such as an icon, the pin or a switch |
+| `--ink`, `--muted` | `#191A17`, `#62645A` / `#F1F0E8`, `#ADAFA2` | Words, and quieter words |
+| `--paper` | `#F9F8F2` / `#1C1D1A` | The window. Keep `Sources/Braino/main.swift` in step |
+| `--surface` | `#FFFFFF` / `#282A25` | Cards |
+| `--fill`, `--edge` | | A key and the edge under it |
 
-Values are light / dark. Every colour in `styles.css` is a token, so new components must use tokens rather than hex values. Text on lemon always uses `--on-yellow`. The tests check contrast in both appearances.
+## Type and spacing
 
-The wordmark is the strongest text. Section headings are compact, approximately 19 px; planning-pill labels are approximately 11 px. No text is smaller than 11 px. Keep the top area short so tasks are visible when the shortcut opens the window. Avoid serif headings and decorative subtitles inside the app.
+| Size | Use |
+| --- | --- |
+| 15 | The name |
+| 14 | A list’s title when two are side by side |
+| 13 | Tasks, goals, steps, notes |
+| 12 | Tabs, quarters, days, counts, keys. Nothing is smaller |
 
-The supplied transparent pixel brain is the identity. Preserve its silhouette and open spaces; do not replace it with a solid fill. `Assets/BrainoMark.png` is the original source. The Dock and installer icon use a larger brain over a shaded lemon tile; header and menu-bar marks remain transparent. `scripts/BrandAssets.swift` generates these assets.
+Weight, not size, sets a goal (600) apart from its steps (500). The window has 20 px sides (16 when narrow), cards have 14 px inside and 8 px between them, and the add box has 18 px below it. Circles, goal rings, icons and the plus share one centre line, and all words start on another. The tests measure both.
 
-## Layout and controls
+## Parts
 
-- **Left edges:** row circles and the add field’s plus start at 31px; all words start at 60px. The tests check this.
-- **Right edges:** cards, the add field and the footer end together. A slim scrollbar has its own space in the window margin, so card width never changes.
-- **Text:** 13px for tasks and capture, 12px for tabs, 11px for supporting text and never smaller.
-- **Targets:** every control accepts clicks over at least 24×24px, even when it looks smaller.
-- **Icon column:** the pin, the “…” buttons and the capture options share one centre line. Align what is drawn, not the box around it.
-- **Height:** the list asks the window for up to 360px (440px with a panel open, 320px for This week), then fits the height it gets. The smallest window is 410×340. After a click the window glides to its new height in 200 ms; from the keyboard it is instant. A window someone resizes keeps its height until the content changes.
-- **Footer:** always at the bottom of the window. Messages and Undo replace the tagline, so nothing moves when they appear.
-- **More below:** a soft fade at the bottom of a list means it scrolls.
+- **Keys** have a visible edge and go down when pressed. Quiet keys, like the pin, only show a surface when touched.
+- **Tabs** have one lemon mark that slides. With three tabs each has its icon. With more, only the active one does.
+- **Quarters** are plain words with a black underline, so they never compete with the tabs.
+- **A task** has a circle, its words and at most one word on the right: what is due, its day, its category or who sent it, in that order. A goal’s step shows the goal’s icon instead, and its tooltip gives the name.
+- **An open card** gets the lemon outline and a soft glow. A black outline means the keyboard is in charge.
+- **A goal** has a ring that fills, an icon to choose, and a count such as 2/5 that gains a tick when full. Only its arrow closes it. Its name stays in view while its steps scroll.
+- **The add box** is always there, dashed until used. Its plus turns into a circle as someone types, because those words become the task.
 
-## Keyboard
+## Words
 
-Up and Down move through tasks, including from the add field. Space completes, Return edits the title, Delete removes, Command–Z undoes. Focus moves to the next task after one leaves, and never leaves a field someone is typing in.
-
-## First launch
-
-There is no tour. Someone with no saved tasks sees three steps inside the normal window, each skippable and remembered if they quit:
-
-1. **Capture:** the empty state asks “What’s on your mind?”
-2. **Shortcut:** a card asks them to press it. Bringing Braino back completes the step, so they learn by doing. “Use another shortcut” opens Settings.
-3. **Login:** offer to open Braino when the Mac starts.
-
-People updating from an earlier version never see it.
-
-## Capture and focus
-
-The input reads “add something” inside a soft dashed container. Return saves and leaves capture ready for another task. The footer reads “Log your to-dos.”
-
-Capture also reads a day at the end of the text and a #category anywhere in it. Always preview what was understood before saving and offer “Keep as text”. The category filter stays hidden until a category exists.
-
-A title is sufficient. Due date and category controls start collapsed; opening them should be a choice, not a required step. Due dates begin unset. Category defaults to none unless a category filter supplies the capture context.
-
-Control–Space shows and focuses the Mac app from the background. Pressing it again while the window is active hides it. Escape closes whatever is open first, then hides the window. Returning by any route other than the shortcut keeps an edit in progress. A category or due date chosen for capture applies to one task only. Delayed focus callbacks must never reopen a hidden window. In This week, capture focus goes to today's inline field, expanding its day card if needed. The browser shortcut only focuses capture within the page.
-
-## Planning and metadata
-
-- **Today:** tasks planned for today and earlier. Tasks do not silently disappear at midnight.
-- **This week:** Monday–Sunday in local time, with a white collapsible card and inline capture for every day, including empty days. Entering the view initially scrolls Today to the top; earlier days remain above it. Today is not a sticky header.
-- **Later:** a card after Sunday in This week, shown only when tasks are planned beyond this week.
-- **Someday:** tasks without a planned day.
-- **Move to:** the first row of the three-dot panel: Today, Tomorrow, Next week (Monday) or Someday. One tap applies it and offers Undo. “Pick a day” covers everything else.
-- **Due date:** separate from planning placement. Setting one never changes the plan. Once due, the task also appears in Today with “Due today” or a quiet Overdue label.
-- **Categories:** optional names, with All, Uncategorized and named filters. The custom category menu includes New category…; named categories persist even when empty. Creating one never changes the filter. Edit categories… renames, merges or deletes; tasks are always kept.
-- **Completed:** absent until at least one task is completed. It opens with Past week selected and honors the category filter. Reopen a task using its check.
-
-Completed ranges use local calendar dates: Past day is today; Past week is today plus six previous dates; Past month is today plus 29 previous dates. Custom dates are inclusive. Legacy completions without timestamps appear in All time; do not invent completion dates.
-
-The category trigger sits immediately before the task count and reads “All” when unfiltered. Open tasks display only explicitly assigned due dates and categories, not logging-date records.
-
-## Window and list density
-
-The desktop starts at its minimum width of 410 points. Its height fits content within screen limits. Capture remains reachable outside the main task scroll region.
-
-The weekly list has its own scroll area, capped at `min(48vh, 370px)` in the shared CSS. Day cards start expanded and can be collapsed independently. The same shared layout runs in WKWebView; there is no separate native weekly layout to maintain.
-
-Task cards must not shrink inside the flex list. Opening a structured task editor releases the ordinary task-list height cap so Save/Cancel and padding remain reachable.
-
-## Editing, ordering and recovery
-
-Titles and expanded notes edit directly in place and persist as typed. There is no separate Edit note link. The icon-only note chevron sits immediately before the ellipsis. The three-dot panel shows only the move choices and four quiet links: Pick a day, Note, Due date and Category. One detail opens at a time and saves as it changes, so there is no Save or Cancel. Only one task’s panel is open at once; Escape closes it.
-
-A small grip before the check appears on hover or focus. Pointer capture supports dragging in both browser and WebKit. A lifted task preview follows the pointer; a full yellow destination gap opens while neighbors slide aside. The task settles into its final position on release. Edge scrolling supports long lists. Empty or collapsed weekly days accept a drop and open after a successful move. Escape cancels.
-
-Order persists in the task array. Cross-day moves change the planning day, not the due date. Category-filtered moves preserve unrelated tasks and metadata. Completed history remains ordered by completion date. Keyboard alternative: focus the grip, then Option–Up/Down within the current list or day.
-
-Delete appears on hover or keyboard focus. Completion, deletion, moving and category changes share the latest-action on-screen Undo slot. Its label names the action it reverses. Move Undo restores the prior order and planning day while preserving later text edits and newly captured tasks.
+Short, warm and plain: “add something”, “All clear. Enjoy it.”, “This quarter is over. What next?”. Letting a goal go is as easy as finishing it, and never sounds like failure. No streaks, scores or guilt.
 
 ## Motion
 
-Motion should clarify what changed without delaying capture or creating another step.
+Motion shows what happened, then gets out of the way.
 
-- **Planning:** one continuous sliding yellow highlight, with a separate short content fade/settle. Preserve the highlight element through rerenders.
-- **Notes and day cards:** animate expansion downward and reverse on collapse; collapsed content remains inaccessible to keyboard and screen readers.
-- **Completion:** immediate yellow check and settling feedback, a line that runs through the words across every wrapped line, then the row fades, the gap closes and the task joins history at approximately 480 ms. Ticking several at once never restarts an animation. Retain Undo.
-- **Ordering:** show the destination before release, slide neighbors into place, then settle and briefly highlight the dropped task.
-- **Three-dot panel:** unfolds in 180 ms.
-- **Delete:** the row fades in 150 ms while its neighbors close the gap.
-- **Move:** a task leaving the view flies to its new tab, which pulses once.
-- **Clearing Today:** the brain gathers from its pixels.
-- **Switching views:** the view slides in from the side of its tab while the window glides to its new height. Nothing else changes size at the same time.
-- **Undo:** what comes back fades into the space its neighbours make.
-- **Press:** controls shrink slightly while held.
-- **Duration:** everything stays under 300 ms except completion, the glow after dropping a task, and gathering the brain.
-- **Keyboard:** Return, the global shortcut and keyboard-pressed buttons are instant. Only clicks unfold, fade or fly.
-- **Reduced motion:** respect OS preferences; the browser also offers a Reduce motion control. Keep static state feedback understandable without movement.
+- **Adding:** the row rises out of the add box with one spark, and the brain nods.
+- **Finishing:** the circle fills, a line runs through the words, the row folds.
+- **Going elsewhere:** the task flies to its tab, which gives a small jump.
+- **A step done:** the ring fills and the count rolls over. **A goal done:** its ring turns to dots that fly into the brain.
+- **Opening:** 170 ms, pushing neighbours down. Rows never overlap.
 
-Portfolio animation can use a more expressive keypress, spring and tuck-away to explain the interaction. Label it as a motion illustration; do not imply that a staged animation is a native-app recording. Gallery covers remain graphics without wordmarks, taglines or interface chrome.
+Typing never waits for an animation, and Undo works during one. With Reduce Motion on, everything happens at once.
 
-## Voice and validation
+## Keyboard and access
 
-Prefer practical language about capture and access. Avoid framing users as lacking places to write, or implying that all existing tools are too formal. Aim for low friction; do not claim it is frictionless for everyone.
+Every action works from the keyboard and has a spoken label. What happened is announced to screen readers, since it is not written on screen. Focus moves to the next row when one leaves, and never leaves a field someone is typing in. Esc closes one thing at a time, then hides the window.
 
-Subjective satisfaction and reduced interruption are design hypotheses. Do not claim a completion animation releases dopamine or universally “scratches the brain.” Validate by observing first capture, repeated use, keyboard navigation and reduced motion.
+## First launch
 
-Further reading retained from the original design exploration:
+There is no tour. Someone new is asked for one task, then to press the shortcut, then whether Braino should open with the Mac. Each step can be skipped and is remembered. People who update never see it.
 
-- [NN/g: The Role of Animation and Motion in UX](https://www.nngroup.com/articles/animation-purpose-ux/)
-- [NN/g: Executing UX Animations](https://www.nngroup.com/articles/animation-duration/)
-- [Deci & Ryan: The What and Why of Goal Pursuits](https://selfdeterminationtheory.org/SDT/documents/2000_DeciRyan_PIWhatWhy.pdf)
-- [W3C: Understanding Animation from Interactions](https://www.w3.org/WAI/WCAG21/Understanding/animation-from-interactions)
+## Identity
+
+The transparent pixel brain is the identity. Keep its silhouette and open spaces. `Assets/BrainoMark.png` is the original, and `scripts/BrandAssets.swift` makes the other sizes. Goal icons are from [Lucide](https://lucide.dev) ([license](../LICENSES/lucide.txt)).

@@ -18,8 +18,10 @@ Braino borrows the immediacy of a sticky note and makes it reachable by a global
 | --- | --- |
 | Make the way in short | Control–Space brings the app forward and focuses capture. |
 | Let writing come before organizing | A title is enough to save a task. Notes, due dates and categories are optional. |
-| Keep the interruption small | The window starts at 410 points wide, with internal scrolling for longer lists. |
-| Add structure when useful | Today, This week and Someday provide lightweight planning. Weekly days support inline capture. |
+| Keep the interruption small | The window opens at 410×340. A larger one shows two lists. |
+| Add structure when useful | Today, This week and Someday are enough to start. Goals, Done and categories stay out of sight until someone wants them. |
+| Keep bigger things in view | A goal has small steps that show up in the day’s list. One nudge a week, never a wall of reminders. |
+| Let assistants help, not take over | They can add, with one Undo. They cannot change or delete, and reading the list is off by default. |
 | Make the way out short | The same shortcut hides Braino while it is active. Closing the window keeps menu-bar access available. |
 | Keep everyday actions direct | Titles and notes edit inline; tasks can be reordered, completed or deleted with visible feedback and Undo. |
 | Avoid an account or workspace setup step | The installed app uses local files, works offline and has no sign-in flow. |
@@ -39,7 +41,7 @@ Keep interface copy short and practical. Portfolio headlines explain the idea ou
 
 ## Scope and evidence
 
-The app implements capture, planning views, categories, optional due dates, notes, history, ordering and local persistence. Agent integration is planned, not available.
+The app implements capture, planning views, quarterly and yearly goals, categories, due dates, notes, history, ordering, local persistence and a local helper that lets assistants add things.
 
 The shortcut, focused input and optional metadata are implemented behaviors. Faster capture, less interruption and subjective ease are design goals, not measured usability results. Do not invent time-saved claims, adoption figures or comparative benchmarks.
 
