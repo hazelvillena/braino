@@ -770,9 +770,11 @@ export class Braino {
     setTimeout(
       () => {
         if (this.state.leaving[id]?.token !== token) return;
-        // The leaving row lets go of focus. It only moves on if the person has not gone elsewhere.
-        const focus = document.activeElement;
-        if (next && (!focus || focus === document.body)) this.want = next;
+        // Browsers take focus from a leaving row sooner or later. Either way it moves on, unless the
+        // person has gone somewhere else.
+        const focus = document.activeElement,
+          left = !focus || focus === document.body;
+        if (next && (left || this.find(`[data-row="${id}"]`)?.contains(focus))) this.want = next;
         this.stay(id);
         change();
       },

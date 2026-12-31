@@ -425,11 +425,14 @@ html:not(.desktop) .window {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  overflow-y: auto;
+  overflow: hidden auto;
   scrollbar-width: none;
   -webkit-mask-image: linear-gradient(transparent, #000 10px);
   mask-image: linear-gradient(transparent, #000 10px);
 }
+/* People with a mouse have scrollbars that never hide, and the window itself never scrolls. */
+.desktop::-webkit-scrollbar,
+.desktop body::-webkit-scrollbar,
 .list::-webkit-scrollbar,
 .panel::-webkit-scrollbar,
 .tabs::-webkit-scrollbar {

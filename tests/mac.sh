@@ -36,7 +36,7 @@ keys 'key code 49 using control down'
 snap 03-hidden
 keys 'key code 49 using control down'
 snap 04-back
-click -120 200 # The last welcome card, “Not now”, wherever it wraps.
+click -110 141 # “Not now” on the last welcome card.
 add "Call the dentist"
 add "Goal: Reach ten users"
 expect "a typed goal is saved" 'goals[0]["title"] == "Reach ten users"'

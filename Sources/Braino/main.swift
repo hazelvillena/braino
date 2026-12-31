@@ -174,7 +174,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
             state["welcome"] = UserDefaults.standard.string(forKey: "welcomeStep")
                 ?? (store.isNew ? "capture" : "done")
             let json = try JSONSerialization.data(withJSONObject: state, options: [.sortedKeys])
-            let script = "window.brainoNativeData = \(String(decoding: json, as: UTF8.self));"
+            // The class comes first, so the browser preview’s frame never shows.
+            let script = "document.documentElement.classList.add('desktop'); window.brainoNativeData = \(String(decoding: json, as: UTF8.self));"
             config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         } catch { fatalError("Could not prepare local task data: \(error)") }
         config.userContentController.add(self, name: "braino")
