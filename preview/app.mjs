@@ -677,9 +677,14 @@ export class Braino {
     const base = ['week', 'someday'].includes(view) || view.startsWith('#') ? view : 'today';
     const tasks = [],
       goals = [];
-    const put = (text, fields, undated) => {
-      const typed = parseCapture(text, this.state.categories);
+    // A line of text is read like something typed. An assistant can also be exact about each part.
+    const put = (item, fields, undated) => {
+      const typed = parseCapture(item.title, this.state.categories);
       if (!typed.title) return;
+      if (item.date) typed.date = item.date;
+      else if (item.plan === 'someday') typed.date = null;
+      if (item.dueDate) typed.dueDate = item.dueDate;
+      if (item.bucket) typed.bucket = item.bucket;
       const when = undated && typed.date === undefined ? {} : this.whenFor(typed, base);
       const bucket = typed.bucket
         ? this.addCategory(typed.bucket)
@@ -692,6 +697,7 @@ export class Braino {
           bucket,
           dueDate: typed.dueDate || null,
           source: who || null,
+          notes: item.notes || '',
           ...fields,
         }),
       );
@@ -699,7 +705,9 @@ export class Braino {
     for (const item of items) {
       const named = !item.goal && parseCapture(item.title);
       if (!item.goal && !named.goal) {
-        put(item.title, {});
+        const wanted = item.of?.trim().toLocaleLowerCase(),
+          of = wanted && this.state.goals.find((g) => !g.won && g.title.toLocaleLowerCase() === wanted);
+        put(item, of ? { goal: of.id } : {}, !!of);
         continue;
       }
       const when = item.when || (this.state.view === 'goals' ? this.state.span : quarterOf());
@@ -707,7 +715,8 @@ export class Braino {
         goal = this.newGoal(title, when);
       goal.icon = suggestIcon(title, [...this.usedIcons(), ...goals.map((g) => g.icon)]);
       goals.push(goal);
-      for (const step of item.steps || []) put(step, { goal: goal.id }, true);
+      for (const step of item.steps || [])
+        put(typeof step === 'string' ? { title: step } : step, { goal: goal.id }, true);
     }
     if (!tasks.length && !goals.length) return;
     const places = new Set(tasks.map((t) => placeOf(t)).filter(Boolean));
@@ -1341,8 +1350,8 @@ export class Braino {
     else this.say('This part belongs to the Mac app.');
   }
   /** The page fills the window, title bar included, so its header moves the window. */
-  dragWindow() {
-    if (native) postNative({ type: 'drag' });
+  dragWindow(type = 'drag') {
+    if (native) postNative({ type });
   }
   pin() {
     const pinned = !this.state.pinned;

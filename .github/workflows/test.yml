@@ -22,43 +22,10 @@ jobs:
       - uses: actions/checkout@v4
       - run: ./scripts/test.sh
       - run: ./package.sh
-      - name: Use the built app from the keyboard
-        run: |
-          keys() { osascript -e "tell application \"System Events\" to $1"; sleep 1; }
-          add() { keys "keystroke \"$1\""; keys 'key code 36'; }
-          snap() { screencapture -x "$1.png" || true; }
-          mkdir shots
-          BRAINO_TEST_DATA_DIR="$RUNNER_TEMP/data" Braino.app/Contents/MacOS/Braino &
-          pid=$!
-          sleep 8
-          snap shots/1-launch
-          add "Renew passport by monday #admin"
-          for n in 1 2 3 4 5; do add "Task number $n"; done
-          add "Water the plants and check whether the back garden needs anything before the weekend"
-          snap shots/2-tasks
-          keys 'key code 49 using control down'
-          snap shots/3-hidden
-          keys 'key code 49 using control down'
-          snap shots/4-back
-          keys 'key code 126'
-          keys 'key code 49'
-          snap shots/5-completed
-          keys 'keystroke "z" using command down'
-          snap shots/6-undone
-          keys 'tell appearance preferences to set dark mode to true'
-          keys 'keystroke "2" using command down'
-          snap shots/7-week-dark
-          keys 'keystroke "1" using command down'
-          keys 'tell process "Braino" to set size of window 1 to {300, 200}'
-          snap shots/8-smallest
-          keys 'tell process "Braino" to set size of window 1 to {410, 660}'
-          snap shots/9-tall
-          keys 'keystroke "," using command down'
-          snap shots/settings
-          kill -0 $pid
-          kill $pid
-          cat "$RUNNER_TEMP/data/tasks.json"
+      - name: Use the built app with the keyboard, the mouse and an assistant
+        run: ./tests/mac.sh
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: Braino
           path: |

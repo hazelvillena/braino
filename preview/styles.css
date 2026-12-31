@@ -199,7 +199,10 @@ header strong {
   height: 100%;
   overflow: hidden;
 }
-/* The Mac draws its own traffic lights here. */
+/* The Mac draws its own traffic lights here, in a title bar this tall. */
+.desktop header {
+  height: 38px;
+}
 .desktop .lights {
   visibility: hidden;
 }

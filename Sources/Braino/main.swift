@@ -1,170 +1,9 @@
+// The Mac side of Braino: its window, menu bar item, shortcut and settings. The interface is
+// the bundled page from preview/, and saving is in Sources/Shared.
 import AppKit
-import SwiftUI
 import Carbon
 import WebKit
 import ServiceManagement
-
-struct TaskItem: Codable, Identifiable {
-    var id = UUID()
-    var title: String
-    var notes = ""
-    var today = false // Legacy flag, migrated on load.
-    var completed = false
-    var created = Date()
-    var scheduled: Date? = nil
-    var completedAt: Date? = nil
-    var dueDate: Date? = nil
-    var bucket: String? = nil
-    var planned: Date? { scheduled ?? (today ? Calendar.current.startOfDay(for: Date()) : nil) }
-}
-
-enum TaskDates {
-    static let calendar = Calendar.current
-    static var today: Date { calendar.startOfDay(for: Date()) }
-    static func add(_ days: Int, to date: Date = today) -> Date { calendar.date(byAdding: .day, value: days, to: date)! }
-    static var week: [Date] {
-        let offset = (calendar.component(.weekday, from: today) + 5) % 7
-        return (0..<7).map { add($0 - offset) }
-    }
-    static func active(_ task: TaskItem, view: String, day: Date?, bucket: String) -> Bool {
-        guard !task.completed, matchesBucket(task, bucket) else { return false }
-        if view == "Someday" { return task.planned == nil }
-        if view == "Today" { return [task.planned, task.dueDate].contains { $0.map { $0 < add(1) } ?? false } }
-        guard let date = task.planned else { return false }
-        if let day { return calendar.isDate(date, inSameDayAs: day) }
-        return date >= week[0] && date < add(1, to: week[6])
-    }
-    static func matchesBucket(_ task: TaskItem, _ bucket: String) -> Bool {
-        bucket == "All categories" || (bucket == "Uncategorized" ? (task.bucket ?? "").isEmpty : task.bucket == bucket)
-    }
-    static func history(_ task: TaskItem, range: String, start: Date, end: Date, bucket: String) -> Bool {
-        guard task.completed, matchesBucket(task, bucket) else { return false }
-        if range == "All time" { return true }
-        guard let date = task.completedAt else { return false }
-        let lower = range == "Past day" ? today : range == "Past week" ? add(-6) : range == "Past month" ? add(-29) : calendar.startOfDay(for: start)
-        let upper = range == "Custom range" ? add(1, to: calendar.startOfDay(for: end)) : add(1)
-        return date >= lower && date < upper
-    }
-}
-
-final class TaskStore: ObservableObject {
-    @Published var tasks: [TaskItem] = []
-    @Published var error: String?
-    @Published var lastCompleted: UUID?
-    @Published var lastDeleted: TaskItem?
-    private var deletedIndex = 0
-    @Published var customCategories: [String] = []
-    let url: URL
-    init(url: URL? = nil) {
-        self.url = url ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Braino/tasks.json")
-        if let data = try? Data(contentsOf: self.url.deletingLastPathComponent().appendingPathComponent("categories.json")), let names = try? JSONDecoder().decode([String].self, from: data) { customCategories = names }
-        reload()
-    }
-    @discardableResult func addCategory(_ name: String) -> String? {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        let known = customCategories + tasks.compactMap(\.bucket)
-        if let existing = known.first(where: { $0.caseInsensitiveCompare(trimmed) == .orderedSame }) { return existing }
-        do {
-            let next = customCategories + [trimmed]
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try JSONEncoder().encode(next).write(to: url.deletingLastPathComponent().appendingPathComponent("categories.json"), options: .atomic)
-            customCategories = next; return trimmed
-        } catch { self.error = "Couldn’t save category: \(error.localizedDescription)"; return nil }
-    }
-    func reload() {
-        do {
-            guard FileManager.default.fileExists(atPath: url.path) else { return }
-            tasks = try JSONDecoder().decode([TaskItem].self, from: Data(contentsOf: url))
-            var migrated = false
-            for index in tasks.indices where tasks[index].today {
-                if tasks[index].scheduled == nil { tasks[index].scheduled = TaskDates.today }
-                tasks[index].today = false; migrated = true
-            }
-            error = nil
-            if migrated { save() }
-        } catch { self.error = "Couldn’t read your tasks: \(error.localizedDescription)" }
-    }
-    func save() {
-        do {
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            try encoder.encode(tasks).write(to: url, options: .atomic)
-            error = nil
-        } catch { self.error = "Couldn’t save your tasks: \(error.localizedDescription)" }
-    }
-    func add(_ title: String, date: Date?, bucket: String, dueDate: Date? = nil) {
-        let text = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, error == nil else { return }
-        let category = bucket.trimmingCharacters(in: .whitespacesAndNewlines)
-        tasks.insert(TaskItem(title: text, scheduled: date, dueDate: dueDate, bucket: category.isEmpty ? nil : category), at: 0); save()
-    }
-    func update(_ item: TaskItem) {
-        guard let index = tasks.firstIndex(where: { $0.id == item.id }) else { return }
-        tasks[index] = item; save()
-    }
-    func toggle(_ id: UUID) {
-        guard let index = tasks.firstIndex(where: { $0.id == id }) else { return }
-        tasks[index].completed.toggle()
-        tasks[index].completedAt = tasks[index].completed ? Date() : nil
-        if tasks[index].completed { lastCompleted = id; lastDeleted = nil }
-        save()
-    }
-    func delete(_ id: UUID) {
-        guard let index = tasks.firstIndex(where: { $0.id == id }) else { return }
-        lastDeleted = tasks[index]; deletedIndex = index; lastCompleted = nil
-        tasks.remove(at: index); save()
-    }
-    func undo() {
-        if let deleted = lastDeleted {
-            if !tasks.contains(where: { $0.id == deleted.id }) { tasks.insert(deleted, at: min(deletedIndex, tasks.count)) }
-            lastDeleted = nil; save(); return
-        }
-        guard let id = lastCompleted, let index = tasks.firstIndex(where: { $0.id == id }) else { return }
-        tasks[index].completed = false; tasks[index].completedAt = nil; lastCompleted = nil; save()
-    }
-}
-
-enum DesktopBridge {
-    enum Failure: Error { case invalidTask }
-    static func day(_ date: Date) -> String {
-        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"; return f.string(from: date)
-    }
-    static func date(_ value: Any?) -> Date? {
-        guard let value = value as? String, !value.isEmpty else { return nil }
-        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"; f.isLenient = false; return f.date(from: value)
-    }
-    static func optional(_ value: String?) -> Any { if let value { return value }; return NSNull() }
-    static func timestamp(_ value: Any?) -> Date? {
-        guard let value = value as? String else { return nil }
-        let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f.date(from: value) ?? ISO8601DateFormatter().date(from: value)
-    }
-    static func state(_ store: TaskStore, floating: Bool) -> [String: Any] {
-        let iso = ISO8601DateFormatter()
-        let rows: [[String: Any]] = store.tasks.map { task in
-            ["id": task.id.uuidString, "title": task.title, "notes": task.notes,
-             "date": optional(task.planned.map(day)), "dueDate": optional(task.dueDate.map(day)),
-             "bucket": task.bucket ?? "", "completed": task.completed,
-             "completedAt": optional(task.completedAt.map(iso.string(from:)))]
-        }
-        return ["tasks": rows, "categories": store.customCategories, "floating": floating,
-                "readOnly": store.error != nil, "error": store.error ?? ""]
-    }
-    static func tasks(_ rows: [[String: Any]], existing: [TaskItem]) throws -> [TaskItem] {
-        var seen = Set<UUID>()
-        return try rows.map { row in
-            guard let idString = row["id"] as? String, let id = UUID(uuidString: idString), seen.insert(id).inserted,
-                  let title = row["title"] as? String, let notes = row["notes"] as? String else { throw Failure.invalidTask }
-            var task = existing.first { $0.id == id } ?? TaskItem(title: title)
-            task.id = id; task.title = title; task.notes = notes; task.today = false
-            task.scheduled = date(row["date"]); task.dueDate = date(row["dueDate"])
-            task.bucket = (row["bucket"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            task.completed = row["completed"] as? Bool == true; task.completedAt = timestamp(row["completedAt"])
-            return task
-        }
-    }
-}
 
 /// The global shortcut, stored in user defaults. Control–Space until someone changes it.
 struct Shortcut: Equatable {
@@ -209,8 +48,6 @@ struct Shortcut: Equatable {
         defaults.set(["keyCode": Int(keyCode), "modifiers": Int(modifiers), "key": key], forKey: "shortcut")
     }
 }
-
-// Braino design tokens: the shared HTML/CSS interface is bundled below this native shell.
 
 enum LoginItem {
     static var enabled: Bool { SMAppService.mainApp.status == .enabled }
@@ -299,14 +136,18 @@ final class SettingsController: NSWindowController, NSWindowDelegate {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMessageHandler, WKNavigationDelegate {
-    let store = TaskStore(url: ProcessInfo.processInfo.environment["BRAINO_TEST_DATA_DIR"].map { URL(fileURLWithPath: $0).appendingPathComponent("tasks.json") })
+    let store = TaskStore()
+    let inbox = Inbox()
+    var inboxWatch: DispatchSourceFileSystemObject?
+    /// The latest press, so the page’s header can move the window with it.
+    var press: NSEvent?
     var window: NSWindow!
     var web: WKWebView!
     var status: NSStatusItem!
     var hotkey: EventHotKeyRef?
     var shortcut = Shortcut.load()
     var showItem: NSMenuItem!
-    var waitingReport: String?
+    var waitingProblem: String?
     lazy var settings: SettingsController = {
         let controller = SettingsController()
         controller.current = { [weak self] in self?.shortcut ?? .standard }
@@ -321,11 +162,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         installMenus()
         let config = WKWebViewConfiguration()
         do {
-            var state = DesktopBridge.state(store, floating: UserDefaults.standard.bool(forKey: "floating"))
+            var state = DesktopBridge.state(store)
+            state["floating"] = UserDefaults.standard.bool(forKey: "floating")
             state["shortcut"] = shortcut.label
+            state["assistants"] = UserDefaults.standard.stringArray(forKey: "assistants") ?? []
+            // macOS runs a freshly downloaded app from a temporary place, which would be the wrong
+            // path to give an assistant. The page then uses the one in Applications.
+            if let helper = Bundle.main.url(forAuxiliaryExecutable: "braino-mcp")?.path,
+               !helper.contains("/AppTranslocation/"), !helper.hasPrefix("/Volumes/") { state["helper"] = helper }
             // Only someone with no saved tasks is new; people updating never see the introduction.
             state["welcome"] = UserDefaults.standard.string(forKey: "welcomeStep")
-                ?? (FileManager.default.fileExists(atPath: store.url.path) ? "done" : "capture")
+                ?? (store.isNew ? "capture" : "done")
             let json = try JSONSerialization.data(withJSONObject: state, options: [.sortedKeys])
             let script = "window.brainoNativeData = \(String(decoding: json, as: UTF8.self));"
             config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -334,11 +181,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = self
         web.setValue(false, forKey: "drawsBackground")
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 410, height: 470), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 410, height: 340), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.title = "Braino"; window.titleVisibility = .hidden; window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false; window.delegate = self
         window.contentView = web
-        // Room for the header, one task, the add field and the footer without scrolling the page.
+        // An empty toolbar makes the title bar as tall as the page’s header, so the traffic lights
+        // sit in line with the name.
+        window.toolbar = NSToolbar(); window.toolbarStyle = .unifiedCompact
+        if #available(macOS 15.0, *) { window.toolbar?.allowsDisplayModeCustomization = false }
+        window.titlebarSeparatorStyle = .none
         window.contentMinSize = NSSize(width: 410, height: 340)
         // Matches --paper in styles.css, so the title bar blends in either appearance.
         window.backgroundColor = NSColor(name: nil) { appearance in
@@ -348,7 +199,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
         }
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         window.level = UserDefaults.standard.bool(forKey: "floating") ? .floating : .normal
-        window.center()
+        // Braino opens small, then keeps whatever size and place someone gives it.
+        if !window.setFrameUsingName("Braino") { window.center() }
+        window.setFrameAutosaveName("Braino")
+        NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in self?.press = event; return event }
         guard let ui = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "UI") else { fatalError("Shared UI missing") }
         web.loadFileURL(ui, allowingReadAccessTo: ui.deletingLastPathComponent())
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -370,7 +224,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
             DispatchQueue.main.async { delegate.toggleVisibility() }; return noErr
         }, 1, &event, Unmanaged.passUnretained(self).toOpaque(), nil)
         labelShortcut()
-        if !registerShortcut() { report("\(shortcut.label) is unavailable. Choose another shortcut in Settings, or use the menu bar.") }
+        if !registerShortcut() { warn("\(shortcut.label) is unavailable. Choose another shortcut in Settings, or use the menu bar.") }
         show()
     }
     @discardableResult func registerShortcut() -> Bool {
@@ -391,8 +245,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
     }
     func labelShortcut() {
         showItem.title = "Show Braino    \(shortcut.label)"
-        guard ready, let data = try? JSONSerialization.data(withJSONObject: [shortcut.label]) else { return }
-        web.evaluateJavaScript("window.brainoSetShortcut?.(\(String(decoding: data, as: UTF8.self))[0])", completionHandler: nil)
+        if ready { tell("brainoSetShortcut", shortcut.label) }
+    }
+    /// Call one of the page’s functions with plain values.
+    func tell(_ name: String, _ values: Any...) {
+        guard let data = try? JSONSerialization.data(withJSONObject: values) else { return }
+        web?.evaluateJavaScript("window.\(name)?.(...\(String(decoding: data, as: UTF8.self)))", completionHandler: nil)
     }
     @objc func showSettings() { settings.present(floating: window.level == .floating) }
     func installMenus() {
@@ -430,14 +288,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
     @objc func toggleVisibility() {
         if window.isVisible && window.isKeyWindow && NSApp.isActive { hideWindow(); return }
         show()
-        if ready { web.evaluateJavaScript("window.brainoSummoned?.()", completionHandler: nil) }
+        if ready { tell("brainoSummoned") }
     }
     func focusCapture() {
         guard ready else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
             guard self.window.isVisible, NSApp.isActive else { return }
             self.window.makeFirstResponder(self.web)
-            self.web.evaluateJavaScript("window.brainoFocusCapture?.()", completionHandler: nil)
+            self.tell("brainoFocusCapture")
         }
     }
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -446,48 +304,69 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKSc
             switch type {
             case "save":
                 guard loaded, let rows = body["tasks"] as? [[String: Any]] else { return }
-                store.tasks = try DesktopBridge.tasks(rows, existing: store.tasks); store.save()
-                if let error = store.error { report(error) }
+                try store.save(tasks: DesktopBridge.tasks(rows, existing: store.tasks))
             case "categories":
                 guard loaded, let categories = body["categories"] as? [String] else { return }
-                let data = try JSONEncoder().encode(categories)
-                try FileManager.default.createDirectory(at: store.url.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try data.write(to: store.url.deletingLastPathComponent().appendingPathComponent("categories.json"), options: .atomic)
-                store.customCategories = categories
+                try store.save(categories: categories)
+            case "store":
+                guard loaded, let name = body["name"] as? String, let value = body["value"] else { return }
+                try store.save(name, value)
+            case "ready":
+                ready = true; focusCapture()
+                if let problem = waitingProblem { waitingProblem = nil; warn(problem) }
+                watchInbox()
             case "pin":
                 let enabled = body["enabled"] as? Bool == true
                 UserDefaults.standard.set(enabled, forKey: "floating"); window.level = enabled ? .floating : .normal
-            case "ready":
-                ready = true; focusCapture()
-                if let message = waitingReport { waitingReport = nil; report(message) }
+            case "copy":
+                guard let text = body["text"] as? String else { return }
+                NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
+            case "drag":
+                if let press, NSEvent.pressedMouseButtons & 1 == 1 { window.performDrag(with: press) }
+            case "zoom": window.performZoom(nil)
             case "hide": hideWindow()
             case "settings": showSettings()
             case "welcome":
                 if let step = body["step"] as? String, ["shortcut", "login", "done"].contains(step) {
                     UserDefaults.standard.set(step, forKey: "welcomeStep")
                 }
-            case "login": report(LoginItem.set(true) ?? "Braino will open when your Mac starts.")
-            case "layout":
-                if let value = body["height"] as? NSNumber { fitWindow(value.doubleValue) }
+            case "login":
+                if let problem = LoginItem.set(true) { warn(problem) } else { tell("brainoSay", "Braino will open when your Mac starts.") }
             default: break
             }
-        } catch { report("Couldn’t save changes: \(error.localizedDescription)") }
+        } catch { warn("Couldn’t save changes: \(error.localizedDescription)") }
     }
-    func report(_ message: String) {
-        // Problems found during launch wait until the interface can show them.
-        guard ready else { waitingReport = message; return }
-        guard let data = try? JSONSerialization.data(withJSONObject: [message]), let json = String(data: data, encoding: .utf8) else { return }
-        web?.evaluateJavaScript("window.brainoSaveFailed?.(\(json)[0])", completionHandler: nil)
+    /// Show a real problem. One found during launch waits until the page can show it.
+    func warn(_ problem: String) {
+        guard ready else { waitingProblem = problem; return }
+        tell("brainoSaveFailed", problem)
     }
-    func fitWindow(_ value: Double) {
-        guard value.isFinite else { return }
-        let maximum = min(720, (window.screen?.visibleFrame.height ?? 900) - 100)
-        let height = max(340, min(maximum, value))
-        guard abs(height - web.bounds.height) >= 0.5 else { return }
-        // One frame change keeps the title bar still while the bottom edge moves.
-        var frame = window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: web.bounds.width, height: height))
-        frame.origin = NSPoint(x: window.frame.minX, y: window.frame.maxY - frame.height)
-        window.setFrame(frame, display: true)
+    /// Take in what assistants left, now and whenever something new arrives.
+    func watchInbox() {
+        guard inboxWatch == nil, store.problem == nil else { return }
+        try? FileManager.default.createDirectory(at: inbox.folder, withIntermediateDirectories: true)
+        let descriptor = open(inbox.folder.path, O_EVTONLY)
+        guard descriptor >= 0 else { return }
+        let watch = DispatchSource.makeFileSystemObjectSource(fileDescriptor: descriptor, eventMask: .write, queue: .main)
+        watch.setEventHandler { [weak self] in self?.takeInbox() }
+        watch.setCancelHandler { close(descriptor) }
+        watch.resume()
+        inboxWatch = watch
+        takeInbox()
+    }
+    func takeInbox() {
+        for delivery in inbox.waiting() {
+            // Gone before the page hears of it, so nothing can arrive twice.
+            guard (try? FileManager.default.removeItem(at: delivery.file)) != nil else { continue }
+            if delivery.hello {
+                let known = UserDefaults.standard.stringArray(forKey: "assistants") ?? []
+                guard !known.contains(delivery.who) else { continue }
+                UserDefaults.standard.set(known + [delivery.who], forKey: "assistants")
+                tell("brainoAssistants", known + [delivery.who])
+            } else if !delivery.items.isEmpty {
+                tell("brainoArrive", delivery.items, delivery.who)
+            }
+        }
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         loaded = true

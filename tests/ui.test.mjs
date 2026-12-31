@@ -491,6 +491,20 @@ describe('Braino', { concurrency: 4 }, () => {
     assert.equal((await saved(page)).tasks.length, 5);
     assert.deepEqual(await rows(page), ['invoice', 'dentist', 'post']);
   });
+  test('An assistant can add exact steps to a goal that is already there', async (t) => {
+    const page = await open(t);
+    const items = [
+      { title: 'Write to Ana', of: 'reach ten users', notes: 'From the workshop' },
+      { title: 'Book a room', of: 'Reach ten users', date: friday, bucket: 'work' },
+      { title: 'Try the sauna', plan: 'someday', of: 'No such goal' },
+    ];
+    await page.evaluate((items) => brainoArrive(items, 'Claude'), items);
+    await rest(page);
+    const [ana, room, sauna] = (await saved(page)).tasks.slice(-3);
+    assert.deepEqual([ana.goal, ana.date, ana.plan, ana.notes], ['users', null, null, 'From the workshop']);
+    assert.deepEqual([room.goal, room.date, room.bucket], ['users', friday, 'Work']);
+    assert.deepEqual([sauna.goal, sauna.plan], [null, 'someday']);
+  });
   test('An assistant never closes what someone is editing', async (t) => {
     const page = await open(t);
     await page.click('[data-k="tdentist"]');

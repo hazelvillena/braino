@@ -73,6 +73,7 @@ function header(app) {
       onpointerdown: (e) => {
         if (!e.button && !e.target.closest('button')) app.dragWindow();
       },
+      ondblclick: (e) => e.target.closest('button') || app.dragWindow('zoom'),
     },
     h('span', { class: 'lights', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')),
     h('img', { class: cx('brain', s.nods && 'nod-' + (s.nods % 2)), src: './icon.png', alt: '' }),

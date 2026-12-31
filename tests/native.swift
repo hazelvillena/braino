@@ -1,89 +1,66 @@
-let fixture = URL(fileURLWithPath: CommandLine.arguments[1])
-let originalID = UUID()
-let legacy: [[String: Any]] = [["id":originalID.uuidString,"title":"Legacy Today task","notes":"Keep this note","today":true,"completed":false,"created":0]]
-try JSONSerialization.data(withJSONObject: legacy).write(to: fixture)
-let store = TaskStore(url: fixture)
-precondition(store.error == nil && store.tasks.count == 1)
-precondition(store.tasks[0].id == originalID && store.tasks[0].notes == "Keep this note")
-precondition(!store.tasks[0].today && store.tasks[0].scheduled == TaskDates.today)
-let reopened = TaskStore(url: fixture)
-precondition(reopened.tasks[0].scheduled == TaskDates.today)
-store.toggle(originalID)
-precondition(store.tasks[0].completed && store.tasks[0].completedAt != nil)
-precondition(TaskDates.history(store.tasks[0], range: "Past day", start: TaskDates.today, end: TaskDates.today, bucket: "All categories"))
-store.undo()
-precondition(!store.tasks[0].completed && store.tasks[0].completedAt == nil)
-store.add("Someday idea", date: nil, bucket: "")
-precondition(TaskDates.active(store.tasks[0], view: "Someday", day: nil, bucket: "Uncategorized"))
-store.add("Weekly work", date: TaskDates.week[0], bucket: "Work")
-precondition(TaskDates.active(store.tasks[0], view: "This week", day: TaskDates.week[0], bucket: "Work"))
-precondition(!TaskDates.active(store.tasks[0], view: "This week", day: TaskDates.week[6], bucket: "Work"))
-var unknown = TaskItem(title:"Legacy completed",completed:true)
-precondition(!TaskDates.history(unknown, range:"Past day", start:TaskDates.today,end:TaskDates.today,bucket:"All categories"))
-precondition(TaskDates.history(unknown, range:"All time", start:TaskDates.today,end:TaskDates.today,bucket:"All categories"))
-unknown.completedAt = TaskDates.add(-7)
-precondition(!TaskDates.history(unknown, range:"Past week", start:TaskDates.today,end:TaskDates.today,bucket:"All categories"))
-precondition(TaskDates.history(unknown, range:"Custom range", start:TaskDates.add(-7),end:TaskDates.add(-7),bucket:"All categories"))
-print("Native checks passed: legacy migration, persistence, completion/undo, scheduling, categories and completion ranges.")
+// Compiled together with Sources/Shared/Storage.swift. Runs in a folder of its own.
+import Foundation
 
-precondition(store.addCategory("  Studio  ") == "Studio")
-precondition(store.addCategory("studio") == "Studio")
-let categoriesReloaded = TaskStore(url: fixture)
-precondition(categoriesReloaded.customCategories.filter { $0 == "Studio" }.count == 1)
-precondition(store.addCategory("   ") == nil)
-print("Native category checks passed: creation, trimming, deduplication and persistence without tasks.")
-
-store.add("Optional due", date: TaskDates.today, bucket: "", dueDate: TaskDates.add(30))
-precondition(TaskDates.active(store.tasks[0], view:"Today",day:nil,bucket:"All categories"))
-precondition(store.tasks[0].dueDate == TaskDates.add(30))
-store.add("Someday with due", date:nil,bucket:"",dueDate:TaskDates.today)
-precondition(TaskDates.active(store.tasks[0],view:"Someday",day:nil,bucket:"All categories"))
-print("Due-date independence checks passed.")
-
-let beforeDelete = store.tasks[0]
-let countBeforeDelete = store.tasks.count
-store.delete(beforeDelete.id)
-precondition(store.tasks.count == countBeforeDelete - 1)
-precondition(!store.tasks.contains { $0.id == beforeDelete.id })
-store.undo()
-precondition(store.tasks.count == countBeforeDelete)
-precondition(store.tasks[0].id == beforeDelete.id && store.tasks[0].title == beforeDelete.title)
-precondition(TaskStore(url: fixture).tasks[0].id == beforeDelete.id)
-print("Deletion checks passed: removal, exact restoration and persistence.")
-
-let bridgeState = DesktopBridge.state(store, floating: true)
-let bridgeJSON = try JSONSerialization.data(withJSONObject: bridgeState)
-let decodedState = try JSONSerialization.jsonObject(with: bridgeJSON) as! [String: Any]
-let roundTrip = try DesktopBridge.tasks(decodedState["tasks"] as! [[String: Any]], existing: store.tasks)
-precondition(roundTrip.count == store.tasks.count)
-for (old, new) in zip(store.tasks, roundTrip) {
- precondition(old.id == new.id && old.title == new.title && old.notes == new.notes && old.created == new.created)
- precondition(old.scheduled == new.scheduled && old.dueDate == new.dueDate && old.completed == new.completed)
+let folder = URL(fileURLWithPath: CommandLine.arguments[1])
+try? FileManager.default.removeItem(at: folder)
+try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+func check(_ passed: Bool, _ what: String, line: Int = #line) {
+    guard passed else { print("Failed at line \(line): \(what)"); exit(1) }
 }
-do {
- let duplicate = (decodedState["tasks"] as! [[String: Any]])[0]
- _ = try DesktopBridge.tasks([duplicate, duplicate], existing: store.tasks)
- fatalError("Duplicate IDs must be rejected")
-} catch DesktopBridge.Failure.invalidTask { }
-print("Desktop bridge checks passed: JSON validity, complete data round-trip, existing creation dates and duplicate rejection.")
+func write(_ text: String, _ name: String) throws { try Data(text.utf8).write(to: folder.appendingPathComponent(name)) }
 
-let reversedRows = Array((decodedState["tasks"] as! [[String: Any]]).reversed())
-let reorderedBridge = try DesktopBridge.tasks(reversedRows, existing: store.tasks)
-precondition(reorderedBridge.map(\.id) == Array(store.tasks.map(\.id).reversed()))
-print("Native order preservation check passed.")
+// A new person, then a list from an earlier version.
+check(TaskStore(folder: folder).isNew, "an empty folder is a new person")
+let id = UUID()
+try write(#"[{"id":"\#(id.uuidString)","title":"Legacy","notes":"Keep","today":true,"completed":false,"created":0}]"#, "tasks.json")
+let store = TaskStore(folder: folder)
+check(!store.isNew && store.problem == nil && store.tasks.count == 1, "earlier files load")
+check(store.tasks[0].id == id && store.tasks[0].notes == "Keep", "nothing is lost")
+check(store.tasks[0].scheduled == Calendar.current.startOfDay(for: Date()), "the old Today flag becomes a day")
 
-precondition(TaskDates.active(TaskItem(title: "Due someday", dueDate: TaskDates.today), view: "Today", day: nil, bucket: "All categories"))
-precondition(!TaskDates.active(TaskItem(title: "Not yet due", dueDate: TaskDates.add(1)), view: "Today", day: nil, bucket: "All categories"))
-print("Due tasks reach Today.")
+// Through the interface and back.
+func json(_ value: Any) throws -> Any { try JSONSerialization.jsonObject(with: JSONSerialization.data(withJSONObject: value)) }
+var rows = (try json(DesktopBridge.state(store)) as! [String: Any])["tasks"] as! [[String: Any]]
+var step = rows[0]
+step["id"] = UUID().uuidString; step["title"] = "Step"; step["date"] = NSNull(); step["goal"] = "g"; step["plan"] = "someday"
+step["source"] = "Claude"; step["dueDate"] = "2031-02-03"; step["bucket"] = "Work"
+step["completed"] = true; step["completedAt"] = "2031-01-02T03:04:05.678Z"
+rows.insert(step, at: 0)
+try store.save(tasks: DesktopBridge.tasks(rows, existing: store.tasks))
+let reopened = TaskStore(folder: folder).tasks
+check(reopened.map(\.title) == ["Step", "Legacy"], "order is kept")
+check(reopened[1].created == store.tasks[1].created && reopened[1].created == Date(timeIntervalSinceReferenceDate: 0), "creation dates are kept")
+check(reopened[0].goal == "g" && reopened[0].plan == "someday" && reopened[0].source == "Claude" && reopened[0].bucket == "Work", "new fields are kept")
+check(reopened[0].scheduled == nil && reopened[0].dueDate.map(DesktopBridge.day) == "2031-02-03" && reopened[0].completedAt != nil, "dates are kept")
+do { _ = try DesktopBridge.tasks([rows[0], rows[0]], existing: []); check(false, "two tasks can’t share an id") } catch DesktopBridge.Failure.invalidTask {}
 
-let suite = "braino.shortcut.tests"
-let defaults = UserDefaults(suiteName: suite)!
-defaults.removePersistentDomain(forName: suite)
-precondition(Shortcut.load(defaults) == .standard && Shortcut.standard.label == "⌃ Space")
-let custom = Shortcut(keyCode: UInt16(kVK_ANSI_B), flags: [.command, .shift], characters: "b")!
-precondition(custom.label == "⇧⌘B")
-custom.save(defaults)
-precondition(Shortcut.load(defaults) == custom)
-precondition(Shortcut(keyCode: UInt16(kVK_ANSI_B), flags: [.shift], characters: "B") == nil)
-defaults.removePersistentDomain(forName: suite)
-print("Shortcut checks passed: default, labels, persistence and refusing Shift alone.")
+// Goals, setup and categories.
+try store.save("goals", [["id": "g", "title": "Run a 10k", "when": "2031-Q1", "open": true]])
+try store.save("setup", ["remind": "Monthly", "seen": true])
+try store.save(categories: ["Work"])
+do { try store.save("../tasks", [1]); check(false, "only known files can be written") } catch {}
+let again = TaskStore(folder: folder)
+check((again.goals.first as? [String: Any])?["title"] as? String == "Run a 10k" && again.setup["remind"] as? String == "Monthly" && again.categories == ["Work"], "choices are kept")
+
+// The assistant’s inbox.
+let inbox = Inbox(in: folder)
+check(inbox.waiting().isEmpty, "nothing waits at first")
+try inbox.leave([["title": "One"]], from: "Claude")
+try inbox.leave([["title": "Two"], ["name": "no title"]], from: "Claude")
+try inbox.sayHello(from: "Cursor")
+try write("not json", "inbox/broken.json")
+let waiting = inbox.waiting()
+check(waiting.filter { !$0.hello }.map { $0.items[0]["title"] as? String } == ["One", "Two"], "deliveries keep their order")
+check(waiting.filter { !$0.hello }.last?.items.count == 1 && waiting.last?.hello == true, "only things with a title count")
+
+// Something unreadable is never written over.
+for name in ["goals.json", "tasks.json"] {
+    try write("{ broken", name)
+    let damaged = TaskStore(folder: folder)
+    check(damaged.problem != nil, "\(name) damage is noticed")
+    do { try damaged.save(tasks: []); check(false, "a damaged list must not be replaced") } catch {}
+    check(try String(contentsOf: folder.appendingPathComponent(name), encoding: .utf8) == "{ broken", "\(name) is left alone")
+}
+try write("[]", "tasks.json"); try write("[]", "goals.json"); try write("{ broken", "setup.json")
+check(TaskStore(folder: folder).problem == nil, "damaged choices fall back to the usual ones")
+print("Storage checks passed: earlier files, round trip, goals, inbox and damaged files.")
